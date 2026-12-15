@@ -96,6 +96,11 @@
             android:taskAffinity="com.gmpapadopoulos.gate.rules"
             android:theme="@style/GateTheme" />
 
+        <activity
+            android:name=".HealthActivity"
+            android:exported="false"
+            android:theme="@style/GateTheme" />
+
         <receiver
             android:name=".AdminReceiver"
             android:exported="true"

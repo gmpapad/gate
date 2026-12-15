@@ -41,16 +41,21 @@ final class OsDay {
         String[] proj = {CalendarContract.Instances.TITLE, CalendarContract.Instances.DESCRIPTION};
         try (Cursor cur = c.getContentResolver().query(b.build(), proj, null, null, null)) {
             while (cur != null && cur.moveToNext()) {
-                String title = cur.getString(0);
-                if (title == null || !title.trim().toUpperCase(Locale.ROOT).startsWith(MARK)) continue;
-                OsDay d = new OsDay();
-                d.outcome = title.trim().substring(MARK.length()).trim();
-                parse(d, cur.getString(1));
-                return d;
+                OsDay d = fromEvent(cur.getString(0), cur.getString(1));
+                if (d != null) return d;
             }
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    /** Turns a calendar event into a day, or null if it isn't an [OS] event. */
+    static OsDay fromEvent(String title, String description) {
+        if (title == null || !title.trim().toUpperCase(Locale.ROOT).startsWith(MARK)) return null;
+        OsDay d = new OsDay();
+        d.outcome = title.trim().substring(MARK.length()).trim();
+        parse(d, description);
+        return d;
     }
 
     private static void parse(OsDay d, String description) {

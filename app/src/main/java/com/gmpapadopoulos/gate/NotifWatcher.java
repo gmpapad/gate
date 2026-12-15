@@ -128,10 +128,15 @@ public class NotifWatcher extends NotificationListenerService {
 
     /** Should this messaging app open right now? */
     static Decision evaluate(Context ctx, String pkg) {
+        return evaluate(ctx, pkg, true);
+    }
+
+    /** consume = false lets the Health screen ask without using up a "you tapped it" pass. */
+    static Decision evaluate(Context ctx, String pkg, boolean consume) {
         NotifWatcher w = instance;
         if (w == null) return Decision.unknown();
 
-        Long tapped = tappedCounting.remove(pkg);
+        Long tapped = consume ? tappedCounting.remove(pkg) : tappedCounting.get(pkg);
         if (tapped != null && System.currentTimeMillis() - tapped < 20_000) {
             return Decision.allow("You tapped a message that counts");
         }
@@ -140,6 +145,7 @@ public class NotifWatcher extends NotificationListenerService {
         try {
             all = w.getActiveNotifications();
         } catch (Throwable t) {
+            Diag.e(ctx, "read notifications", t);
             return Decision.unknown();
         }
         if (all == null) return Decision.unknown();
@@ -179,5 +185,48 @@ public class NotifWatcher extends NotificationListenerService {
             detail += "\n\nYour list of people is still empty, so for now only calls and piled-up chats open it.";
         }
         return Decision.deny("Nothing from your people.", detail);
+    }
+
+    /** For the Health screen: what Gate sees in each messaging app, and what it would do. */
+    static String describe(Context ctx) {
+        NotifWatcher w = instance;
+        if (w == null) return "Gate isn't connected to your notifications yet. Check notification access.";
+        StatusBarNotification[] all;
+        try {
+            all = w.getActiveNotifications();
+        } catch (Throwable t) {
+            Diag.e(ctx, "read notifications", t);
+            return "Couldn't read your notifications.";
+        }
+        Config.Snapshot s = Config.get(ctx);
+        StringBuilder sb = new StringBuilder();
+        for (String pkg : Config.MESSAGING) {
+            if (!Ui.installed(ctx, pkg)) continue;
+            StringBuilder part = new StringBuilder();
+            if (all != null) {
+                for (StatusBarNotification sbn : all) {
+                    if (!pkg.equals(sbn.getPackageName())) continue;
+                    Conv c = read(sbn);
+                    if (c == null) continue;
+                    part.append("   ").append(c.call ? "Call" : c.title.isEmpty() ? "(no name)" : c.title)
+                            .append(", ").append(c.group ? "group" : "one person")
+                            .append(", ").append(c.count).append(c.count == 1 ? " message" : " messages");
+                    if (!c.group && !c.call && s.isPerson(c.title)) part.append(", ON YOUR LIST");
+                    part.append('\n');
+                }
+            }
+            if (part.length() == 0 && s.mode(pkg) != Config.PEOPLE) continue;
+            Decision dec = evaluate(ctx, pkg, false);
+            sb.append(Ui.label(ctx, pkg)).append('\n');
+            sb.append(part.length() == 0 ? "   No notifications showing\n" : part.toString());
+            if (s.mode(pkg) == Config.PEOPLE) {
+                sb.append(dec.allow ? "   If you opened it now: it opens (" + dec.headline + ")\n"
+                        : "   If you opened it now: the gate screen (" + dec.headline + ")\n");
+            } else {
+                sb.append("   Not in \"only when someone wrote\" mode, so no check\n");
+            }
+            sb.append('\n');
+        }
+        return sb.length() == 0 ? "No messaging apps found." : sb.toString().trim();
     }
 }

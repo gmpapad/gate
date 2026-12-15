@@ -29,6 +29,8 @@ public class GateService extends AccessibilityService {
 
     static volatile GateService instance;
     static volatile String lastAddress = "";
+    static volatile String lastFgPkg = "";
+    static volatile long lastFgAt;
 
     /** Key (package name, or "site:" + site) -> wall-clock time until which it's open. */
     static final Map<String, Long> openUntil = new ConcurrentHashMap<>();
@@ -45,6 +47,8 @@ public class GateService extends AccessibilityService {
     private long browserCheckedAt;
     private long siteCooldownUntil;
     private long lastGateAt;
+    /** When the current stay in Calm began, or 0. Counts toward the morning ritual. */
+    private long calmMark;
     private String lastGateKey;
 
     /** Recent app opens for the loop detector: {package, time}. */
@@ -61,6 +65,7 @@ public class GateService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         instance = this;
+        Diag.log(this, "Gate service connected");
         Rules.init(this);
         handler.removeCallbacks(tickTask);
         handler.post(tickTask);
@@ -69,6 +74,7 @@ public class GateService extends AccessibilityService {
     /** Every 10 seconds: keep grayscale in line, and catch a rule that starts while you're in an app. */
     private void tick() {
         enforceGray();
+        if (calmMark > 0 && isCalm(fgPkg)) flushCalm(true);
         String pkg = fgPkg;
         if (pkg == null || pkg.equals(getPackageName())) return;
         String rule = Rules.blockFor(this, pkg);
@@ -76,8 +82,7 @@ public class GateService extends AccessibilityService {
     }
 
     private void enforceGray() {
-        if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
-                != PackageManager.PERMISSION_GRANTED) return;
+        if (!canGray(this)) return;
         boolean want = Config.get(this).grayOn && Rules.grayWindow();
         SharedPreferences st = Rules.st(this);
         boolean ours = st.getBoolean("grayByGate", false);
@@ -86,15 +91,37 @@ public class GateService extends AccessibilityService {
             if (want) {
                 int on = Settings.Secure.getInt(cr, "accessibility_display_daltonizer_enabled", 0);
                 int mode = Settings.Secure.getInt(cr, "accessibility_display_daltonizer", -1);
+                if (!ours) {
+                    // Remember how the screen was set, so it can be put back exactly.
+                    st.edit().putInt("grayPrevOn", on).putInt("grayPrevMode", mode)
+                            .putBoolean("grayByGate", true).apply();
+                }
                 if (mode != 0) Settings.Secure.putInt(cr, "accessibility_display_daltonizer", 0);
                 if (on != 1) Settings.Secure.putInt(cr, "accessibility_display_daltonizer_enabled", 1);
-                if (!ours) st.edit().putBoolean("grayByGate", true).apply();
             } else if (ours) {
-                Settings.Secure.putInt(cr, "accessibility_display_daltonizer_enabled", 0);
+                int prevOn = st.getInt("grayPrevOn", 0);
+                int prevMode = st.getInt("grayPrevMode", -1);
+                if (prevMode != -1) Settings.Secure.putInt(cr, "accessibility_display_daltonizer", prevMode);
+                Settings.Secure.putInt(cr, "accessibility_display_daltonizer_enabled", prevOn);
                 st.edit().putBoolean("grayByGate", false).apply();
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Diag.e(this, "grey screen", t);
         }
+    }
+
+    private static boolean isCalm(String pkg) {
+        if (pkg == null) return false;
+        for (String c : Rules.CALM_PKGS) if (c.equals(pkg)) return true;
+        return false;
+    }
+
+    /** Adds the time since the last mark to today's Calm total. Only counts from 07:00. */
+    private void flushCalm(boolean keepGoing) {
+        if (calmMark <= 0) return;
+        long now = System.currentTimeMillis();
+        if (Rules.hour() >= Rules.NIGHT_END) Rules.addCalm(this, Math.min(now - calmMark, 180_000));
+        calmMark = keepGoing ? now : 0;
     }
 
     static boolean canGray(android.content.Context c) {
@@ -127,10 +154,12 @@ public class GateService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
+        Diag.log(this, "Android interrupted the Gate service");
     }
 
     @Override
     public void onDestroy() {
+        Diag.log(this, "Gate service stopped");
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -175,7 +204,11 @@ public class GateService extends AccessibilityService {
 
     private void onForeground(String pkg, String cls) {
         if (pkg.equals(fgPkg)) return;
+        flushCalm(false);
         fgPkg = pkg;
+        lastFgPkg = pkg;
+        lastFgAt = System.currentTimeMillis();
+        if (isCalm(pkg)) calmMark = System.currentTimeMillis();
         boolean mine = pkg.equals(getPackageName());
         if (!mine && visitAllowed != null && !visitAllowed.equals(pkg)) visitAllowed = null;
         if (mine) return;
@@ -257,6 +290,7 @@ public class GateService extends AccessibilityService {
         try {
             root = getRootInActiveWindow();
         } catch (Throwable t) {
+            Diag.e(this, "read the browser window", t);
             return null;
         }
         if (root == null || root.getPackageName() == null) return null;
@@ -307,7 +341,8 @@ public class GateService extends AccessibilityService {
                 | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         try {
             startActivity(i);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Diag.e(this, "show " + rule, t);
         }
     }
 
@@ -331,7 +366,8 @@ public class GateService extends AccessibilityService {
                 .putExtra(GateActivity.EXTRA_DETAIL, detail);
         try {
             startActivity(i);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Diag.e(this, "show gate for " + key, t);
         }
     }
 }

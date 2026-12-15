@@ -24,7 +24,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-/** Before the phone opens up in the morning: write 100 words, then sit still for five minutes. */
+/** Before the phone opens up in the morning: write 200 words, then spend 7 minutes in Calm. */
 public class MorningActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -38,6 +38,7 @@ public class MorningActivity extends Activity {
     private Button startBtn;
     private Button openBtn;
     private int lastBuzzMinute = -1;
+    private String calmPkg;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -59,8 +60,8 @@ public class MorningActivity extends Activity {
                 15, false, true));
         col.addView(Ui.text(this, "Good morning.", 28, true, false));
         col.addView(Ui.text(this,
-                "Two things before the phone opens up. Write first, then sit still for five minutes. "
-                        + "Calls, alarms, calendar, maps and camera already work.", 15, false, true));
+                "Two things before the phone opens up. Write 200 words, then spend 7 minutes in Calm. "
+                        + "Calls, alarms, calendar, maps, camera and Calm already work.", 15, false, true));
 
         // 1. Write
         col.addView(Ui.header(this, "1. Write"));
@@ -94,21 +95,36 @@ public class MorningActivity extends Activity {
         });
         col.addView(share);
 
-        // 2. Sit still
-        col.addView(Ui.header(this, "2. Sit still for five minutes"));
-        col.addView(Ui.text(this,
-                "Put the phone face down. It buzzes softly every minute and longer at the end.",
-                14, false, true));
-        timer = Ui.text(this, "05:00", 40, true, false);
-        col.addView(timer);
-        startBtn = Ui.secondary(this, "Start");
-        startBtn.setOnClickListener(v -> {
-            st.edit().putLong("medStart_" + day, System.currentTimeMillis()).apply();
-            lastBuzzMinute = 0;
-            handler.removeCallbacks(tick);
-            handler.post(tick);
-            refresh();
-        });
+        // 2. Calm, or a plain timer when Calm isn't installed
+        calmPkg = Rules.calmPkg(this);
+        if (calmPkg != null) {
+            col.addView(Ui.header(this, "2. Seven minutes in Calm"));
+            col.addView(Ui.text(this,
+                    "Open Calm and meditate. Gate counts the time you spend in it. Come back here when "
+                            + "the clock is full.", 14, false, true));
+            timer = Ui.text(this, "00:00 / 07:00", 36, true, false);
+            col.addView(timer);
+            startBtn = Ui.secondary(this, "Open Calm");
+            startBtn.setOnClickListener(v -> {
+                Intent li = getPackageManager().getLaunchIntentForPackage(calmPkg);
+                if (li != null) safeStart(li);
+            });
+        } else {
+            col.addView(Ui.header(this, "2. Sit still for seven minutes"));
+            col.addView(Ui.text(this,
+                    "Calm isn't installed, so Gate keeps time. Put the phone face down. It buzzes softly "
+                            + "every minute and longer at the end.", 14, false, true));
+            timer = Ui.text(this, "07:00", 40, true, false);
+            col.addView(timer);
+            startBtn = Ui.secondary(this, "Start");
+            startBtn.setOnClickListener(v -> {
+                st.edit().putLong("medStart_" + day, System.currentTimeMillis()).apply();
+                lastBuzzMinute = 0;
+                handler.removeCallbacks(tick);
+                handler.post(tick);
+                refresh();
+            });
+        }
         col.addView(startBtn);
 
         openBtn = Ui.primary(this, "Open my phone");
@@ -158,14 +174,21 @@ public class MorningActivity extends Activity {
     }
 
     private boolean meditationDone() {
-        return st.getBoolean("medDone_" + day, false);
+        return calmPkg != null ? Rules.calmDone(this) : st.getBoolean("medDone_" + day, false);
     }
 
     private boolean running() {
-        return medStart() > 0 && !meditationDone();
+        return calmPkg == null && medStart() > 0 && !meditationDone();
     }
 
     private void refreshTimer() {
+        if (calmPkg != null) {
+            long ms = Math.min(Rules.calmMs(this), Rules.MEDITATION_MS);
+            timer.setText(String.format(Locale.ROOT, "%02d:%02d / %02d:%02d",
+                    ms / 60_000, (ms / 1000) % 60, Rules.MEDITATION_MS / 60_000, 0));
+            refresh();
+            return;
+        }
         long start = medStart();
         long left = Rules.MEDITATION_MS;
         if (meditationDone()) {
@@ -200,6 +223,9 @@ public class MorningActivity extends Activity {
         if (sat) {
             startBtn.setText("Done");
             startBtn.setEnabled(false);
+        } else if (calmPkg != null) {
+            startBtn.setText("Open Calm");
+            startBtn.setEnabled(true);
         } else if (medStart() > 0) {
             startBtn.setText("Start over");
             startBtn.setEnabled(true);
@@ -209,7 +235,7 @@ public class MorningActivity extends Activity {
         }
         openBtn.setEnabled(wrote && sat);
         openBtn.setText(wrote && sat ? "Open my phone"
-                : !wrote ? "Write first" : "Then five minutes of stillness");
+                : !wrote ? "Write first" : "Then seven minutes in Calm");
     }
 
     private void finishRitual() {

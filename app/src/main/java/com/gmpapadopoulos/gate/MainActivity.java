@@ -92,11 +92,11 @@ public class MainActivity extends Activity {
                 14, false, true));
         col.addView(ruleSwitch("Night lock, 03:00 to 07:00 (150 typed words to unlock)", "nightOn",
                 () -> !Rules.nightWindow()));
-        col.addView(ruleSwitch("Morning ritual: write 100 words, sit still 5 minutes", "morningOn",
+        col.addView(ruleSwitch("Morning ritual: write 200 words, 7 minutes in Calm", "morningOn",
                 () -> !Rules.morningActive(this)));
         col.addView(ruleSwitch("Loop detector: 3-minute break after rapid app hopping", "loopOn",
                 () -> !Rules.cooldownActive(this)));
-        col.addView(ruleSwitch("Grey screen, 23:00 to 07:00", "grayOn", () -> !Rules.grayWindow()));
+        col.addView(ruleSwitch("Grey screen, 23:00 to 08:30", "grayOn", () -> !Rules.grayWindow()));
         grayStatus = Ui.text(this, "", 13, false, true);
         grayStatus.setTextIsSelectable(true);
         col.addView(grayStatus);
@@ -112,6 +112,9 @@ public class MainActivity extends Activity {
         Button homeBtn = Ui.secondary(this, "Use Gate as my home screen");
         homeBtn.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_HOME_SETTINGS)));
         col.addView(homeBtn);
+        Button healthBtn = Ui.secondary(this, "Health and test: what Gate sees right now");
+        healthBtn.setOnClickListener(v -> startActivity(new Intent(this, HealthActivity.class)));
+        col.addView(healthBtn);
 
         // People
         col.addView(Ui.header(this, "Your people"));

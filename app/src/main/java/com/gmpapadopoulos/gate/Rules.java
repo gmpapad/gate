@@ -20,9 +20,13 @@ final class Rules {
     static final int NIGHT_START = 3;
     static final int NIGHT_END = 7;
     static final int GRAY_START = 23;
+    /** Grey screen ends at 08:30, minutes after midnight. */
+    static final int GRAY_END_MIN = 8 * 60 + 30;
     static final int NIGHT_WORDS = 150;
-    static final int MORNING_WORDS = 100;
-    static final int MEDITATION_MS = 5 * 60_000;
+    static final int MORNING_WORDS = 200;
+    static final int MEDITATION_MS = 7 * 60_000;
+    /** Calm and Calm Health. Time spent in either one counts toward the morning ritual. */
+    static final String[] CALM_PKGS = {"com.calm.android", "com.calm.evexia"};
     static final int COOLDOWN_MIN = 3;
 
     static SharedPreferences st(Context c) {
@@ -50,14 +54,40 @@ final class Rules {
         return LocalTime.now().getHour();
     }
 
+    static boolean nightAt(int hour) {
+        return hour >= NIGHT_START && hour < NIGHT_END;
+    }
+
     static boolean nightWindow() {
-        int h = hour();
-        return h >= NIGHT_START && h < NIGHT_END;
+        return nightAt(hour());
+    }
+
+    /** Grey from 23:00 until 08:30. */
+    static boolean grayAt(int minuteOfDay) {
+        return minuteOfDay >= GRAY_START * 60 || minuteOfDay < GRAY_END_MIN;
     }
 
     static boolean grayWindow() {
-        int h = hour();
-        return h >= GRAY_START || h < NIGHT_END;
+        LocalTime t = LocalTime.now();
+        return grayAt(t.getHour() * 60 + t.getMinute());
+    }
+
+    static String calmPkg(Context c) {
+        for (String p : CALM_PKGS) if (Ui.installed(c, p)) return p;
+        return null;
+    }
+
+    static long calmMs(Context c) {
+        return st(c).getLong("calm_" + today(), 0);
+    }
+
+    static void addCalm(Context c, long ms) {
+        if (ms <= 0) return;
+        st(c).edit().putLong("calm_" + today(), calmMs(c) + ms).apply();
+    }
+
+    static boolean calmDone(Context c) {
+        return calmMs(c) >= MEDITATION_MS;
     }
 
     static boolean nightActive(Context c) {

@@ -149,7 +149,7 @@ public class HomeActivity extends Activity {
         if (Rules.nightActive(this)) s = "Night lock until 07:00.";
         else if (Rules.morningActive(this)) s = "Morning ritual waiting. Tap here to start.";
         else if (Rules.cooldownActive(this)) s = "Short break after a loop.";
-        else if (Config.get(this).grayOn && Rules.grayWindow()) s = "Wind-down. Grey until 07:00.";
+        else if (Config.get(this).grayOn && Rules.grayWindow()) s = "Wind-down. Grey until 08:30.";
         else s = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
         status.setText(s);
     }

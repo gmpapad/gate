@@ -70,7 +70,8 @@ final class Config {
             "com.google.android.apps.docs.editors.docs", "com.google.android.apps.docs.editors.sheets",
             "com.google.android.apps.docs.editors.slides", "com.google.android.apps.docs",
             "com.google.android.keep", "com.google.android.apps.nbu.files",
-            "com.android.camera2", "com.google.android.apps.tasks"));
+            "com.android.camera2", "com.google.android.apps.tasks",
+            "com.calm.android", "com.calm.evexia"));
 
     /** Buttons on the break screen: label, then the first installed package wins. */
     static final String[][] QUICK = {

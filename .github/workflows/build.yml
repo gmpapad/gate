@@ -23,6 +23,9 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
+      - name: Test the rules
+        run: gradle testReleaseUnitTest --no-daemon --stacktrace
+
       - name: Build
         run: gradle assembleRelease --no-daemon --stacktrace
 
