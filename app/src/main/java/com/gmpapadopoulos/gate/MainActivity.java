@@ -45,7 +45,8 @@ public class MainActivity extends Activity {
     private EditText waitSec;
     private Switch travel;
     private Button pauseBtn;
-    private EditText vips;
+    private EditText docUrl;
+    private Button notesBtn;
     private TextView grayStatus;
     private TextView adminStatus;
 
@@ -113,23 +114,40 @@ public class MainActivity extends Activity {
         // People
         col.addView(Ui.header(this, "Your people"));
         col.addView(Ui.text(this,
-                "WhatsApp and Messenger open when one of them has written. One name per line, "
-                        + "spelled the way it appears in your chat list. Calls always ring through.",
+                "One person per line, spelled the way the name shows in your chat list. WhatsApp and "
+                        + "Messenger open when one of them has written. Calls always ring through.",
                 14, false, true));
-        people = Ui.field(this, "Maria\nMom", true, false);
-        people.setText(Config.peopleRaw(this));
+        col.addView(Ui.text(this,
+                "Add a comma and their number with country code, like  Maria, 30 69 1234 5678  and "
+                        + "that person also gets a button on the gate screen and on Gate's home screen. "
+                        + "It opens their WhatsApp chat straight away, so you can write first instead "
+                        + "of waiting for them. Buttons are WhatsApp only.",
+                14, false, true), Ui.lp(this, 6));
+        people = Ui.field(this, "Maria, 30 69 1234 5678\nMom", true, false);
+        people.setText(Config.peopleCombinedRaw(this));
         col.addView(people);
         col.addView(Ui.text(this, "They also open when a single chat has at least this many new messages:",
                 14, false, true), Ui.lp(this, 8));
         threshold = Ui.field(this, "10", false, true);
         threshold.setText(String.valueOf(Config.get(this).threshold));
         col.addView(threshold);
+
+        // Notes
+        col.addView(Ui.header(this, "Notes"));
         col.addView(Ui.text(this,
-                "Home-screen shortcuts (up to five). One per line: name, then a comma, then the number "
-                        + "with country code. These chats open straight away.", 14, false, true), Ui.lp(this, 8));
-        vips = Ui.field(this, "Maria, 30 69 1234 5678", true, false);
-        vips.setText(Config.vipsRaw(this));
-        col.addView(vips);
+                "Notes from breaks, the Gate home screen and the morning journal are collected here, "
+                        + "each with the time and where it came from. Gate has no internet access, so it "
+                        + "can't write into Google Docs itself. Instead, one tap copies the new notes and "
+                        + "opens your doc, and you paste at the end.",
+                14, false, true));
+        col.addView(Ui.text(this, "Link to your notes doc (paste it once):", 14, false, true), Ui.lp(this, 6));
+        docUrl = Ui.field(this, "https://docs.google.com/document/d/...", false, false);
+        docUrl.setText(Config.docUrl(this));
+        col.addView(docUrl);
+        notesBtn = Ui.secondary(this, "");
+        notesBtn.setOnClickListener(v -> Notes.showDialog(this, this::refreshNotesBtn));
+        col.addView(notesBtn, Ui.lp(this, 6));
+        refreshNotesBtn();
 
         // Apps
         col.addView(Ui.header(this, "Apps behind the gate"));
@@ -238,17 +256,25 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void refreshNotesBtn() {
+        if (notesBtn == null) return;
+        int n = Notes.unsent(this).size();
+        notesBtn.setText(n == 0 ? "Notes" : "Notes (" + n + " new): send to my Google Doc");
+    }
+
     private void saveFields() {
         if (people == null) return;
-        Config.setVips(this, vips.getText().toString());
+        Config.savePeopleCombined(this, people.getText().toString());
+        Config.setDocUrl(this, docUrl.getText().toString());
         Config.save(this,
-                people.getText().toString(),
+                Config.peopleRaw(this),
                 sites.getText().toString(),
                 Math.max(2, Ui.parseInt(threshold.getText().toString(), 10)),
                 Math.max(3, Ui.parseInt(waitSec.getText().toString(), 15)));
     }
 
     private void refresh() {
+        refreshNotesBtn();
         boolean notifOn = false;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);

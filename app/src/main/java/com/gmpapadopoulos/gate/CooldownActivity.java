@@ -42,10 +42,31 @@ public class CooldownActivity extends Activity {
         col.addView(Ui.text(this, "Loop spotted.", 28, true, false));
         col.addView(Ui.text(this,
                 "You've been jumping between the same apps for the last minute. The phone takes a "
-                        + Rules.COOLDOWN_MIN + "-minute break. Calls, maps and the phone app still work.",
+                        + Rules.COOLDOWN_MIN + "-minute break. These stay open meanwhile:",
                 16, false, false));
         timer = Ui.text(this, "", 44, true, false);
         col.addView(timer, Ui.lp(this, 12));
+
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        for (String[] q : Config.QUICK) {
+            String pkg = null;
+            for (int i = 1; i < q.length && pkg == null; i++) if (Ui.installed(this, q[i])) pkg = q[i];
+            if (pkg == null) continue;
+            final String target = pkg;
+            Button b = Ui.secondary(this, q[0]);
+            b.setOnClickListener(v -> {
+                Intent li = getPackageManager().getLaunchIntentForPackage(target);
+                if (li == null) return;
+                try {
+                    startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Throwable ignored) {
+                }
+            });
+            quick.addView(b, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        col.addView(quick, Ui.lp(this, 4));
 
         col.addView(Ui.text(this, "What were you trying to get away from? (optional, only you see it)",
                 14, false, true), Ui.lp(this, 16));
@@ -56,10 +77,14 @@ public class CooldownActivity extends Activity {
             String t = note.getText().toString().trim();
             if (t.isEmpty()) return;
             GateLog.add(this, GateLog.LOOP_NOTE, "Loop", t, 0);
+            Notes.add(this, "Break after a loop", t);
             note.setText("");
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
         });
         col.addView(save);
+        Button sendNotes = Ui.secondary(this, "Notes: send to my Google Doc");
+        sendNotes.setOnClickListener(v -> Notes.showDialog(this, null));
+        col.addView(sendNotes);
 
         done = Ui.primary(this, "Put the phone down");
         done.setOnClickListener(v -> {

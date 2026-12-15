@@ -65,7 +65,21 @@ final class Config {
             "com.google.android.calculator", "com.x8bit.bitwarden", "com.onepassword.android",
             "com.google.android.apps.nexuslauncher", "com.android.launcher3",
             "com.android.emergency", "com.google.android.apps.safetyhub",
-            "com.google.android.apps.photos"));
+            "com.google.android.apps.photos",
+            // Writing and filing apps: notes, docs, files. Not social, so they stay open on a break.
+            "com.google.android.apps.docs.editors.docs", "com.google.android.apps.docs.editors.sheets",
+            "com.google.android.apps.docs.editors.slides", "com.google.android.apps.docs",
+            "com.google.android.keep", "com.google.android.apps.nbu.files",
+            "com.android.camera2", "com.google.android.apps.tasks"));
+
+    /** Buttons on the break screen: label, then the first installed package wins. */
+    static final String[][] QUICK = {
+            {"Phone", "com.google.android.dialer", "com.android.dialer"},
+            {"Camera", "com.google.android.GoogleCamera", "com.android.camera2"},
+            {"Maps", "com.google.android.apps.maps"},
+            {"Docs", "com.google.android.apps.docs.editors.docs"},
+            {"Keep", "com.google.android.keep"},
+    };
 
     /** Windows from these don't count as leaving the app you were in (share sheets, pickers, keyboard). */
     static final Set<String> PASS_THROUGH = new HashSet<>(Arrays.asList(
@@ -171,6 +185,54 @@ final class Config {
     static String sitesRaw(Context c) { return sp(c).getString("sites", DEFAULT_SITES); }
 
     static String vipsRaw(Context c) { return sp(c).getString("vips", ""); }
+
+    /**
+     * One list for the settings screen. A line is "Name" or "Name, number". People with a number
+     * also get a button that opens their chat; every name unlocks WhatsApp and Messenger when
+     * that person writes.
+     */
+    static String peopleCombinedRaw(Context c) {
+        StringBuilder sb = new StringBuilder();
+        Set<String> seen = new HashSet<>();
+        for (String line : vipsRaw(c).split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            int comma = t.lastIndexOf(',');
+            seen.add(norm(comma > 0 ? t.substring(0, comma) : t));
+            sb.append(t).append('\n');
+        }
+        for (String line : peopleRaw(c).split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || !seen.add(norm(t))) continue;
+            sb.append(t).append('\n');
+        }
+        return sb.toString().trim();
+    }
+
+    /** Splits the combined list back into the two stored lists. */
+    static void savePeopleCombined(Context c, String raw) {
+        StringBuilder names = new StringBuilder();
+        StringBuilder vips = new StringBuilder();
+        for (String line : raw.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            int comma = t.lastIndexOf(',');
+            String name = comma > 0 ? t.substring(0, comma).trim() : t;
+            String digits = comma > 0 ? t.substring(comma + 1).replaceAll("[^0-9]", "") : "";
+            if (name.isEmpty()) continue;
+            names.append(name).append('\n');
+            if (digits.length() >= 6) vips.append(name).append(", ").append(digits).append('\n');
+        }
+        sp(c).edit().putString("people", names.toString().trim())
+                .putString("vips", vips.toString().trim()).apply();
+        cache = null;
+    }
+
+    static String docUrl(Context c) { return sp(c).getString("docUrl", ""); }
+
+    static void setDocUrl(Context c, String url) {
+        sp(c).edit().putString("docUrl", url.trim()).apply();
+    }
 
     static void setVips(Context c, String raw) {
         sp(c).edit().putString("vips", raw.trim()).apply();

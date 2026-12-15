@@ -1,0 +1,198 @@
+package com.gmpapadopoulos.gate;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Every note you write in Gate, in one place, each with a timestamp and the situation it came from.
+ * Gate has no internet access, so it can't write into Google Docs by itself. Sending copies the
+ * new notes to the clipboard and opens your doc, and you paste them at the end.
+ */
+final class Notes {
+
+    static final String PREF_SENT = "notesSentUpTo";
+    private static final String DOCS_PKG = "com.google.android.apps.docs.editors.docs";
+    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    static final class Entry {
+        long t;
+        String source;
+        String text;
+    }
+
+    private static File file(Context c) {
+        return new File(c.getFilesDir(), "notes.jsonl");
+    }
+
+    static synchronized void add(Context c, String source, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        migrate(c);
+        append(c, System.currentTimeMillis(), source, text.trim());
+    }
+
+    private static void append(Context c, long t, String source, String text) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("t", t);
+            o.put("s", source);
+            o.put("x", text);
+            try (FileWriter w = new FileWriter(file(c), true)) {
+                w.write(o.toString());
+                w.write('\n');
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Brings in the inbox lines that version 0.1 kept in captures.txt. Runs once. */
+    private static void migrate(Context c) {
+        if (Rules.st(c).getBoolean("notesMigrated", false)) return;
+        Rules.st(c).edit().putBoolean("notesMigrated", true).apply();
+        File old = new File(c.getFilesDir(), "captures.txt");
+        if (!old.exists()) return;
+        try (BufferedReader r = new BufferedReader(new FileReader(old))) {
+            String line;
+            long base = System.currentTimeMillis() - 1000;
+            int i = 0;
+            while ((line = r.readLine()) != null) {
+                if (line.trim().isEmpty()) continue;
+                String text = line.length() > 18 ? line.substring(18).trim() : line.trim();
+                append(c, base + i++, "Capture", text);
+            }
+        } catch (Exception ignored) {
+        }
+        //noinspection ResultOfMethodCallIgnored
+        old.delete();
+    }
+
+    static synchronized List<Entry> all(Context c) {
+        migrate(c);
+        List<Entry> out = new ArrayList<>();
+        File f = file(c);
+        if (!f.exists()) return out;
+        try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                try {
+                    JSONObject o = new JSONObject(line);
+                    Entry e = new Entry();
+                    e.t = o.optLong("t");
+                    e.source = o.optString("s", "");
+                    e.text = o.optString("x", "");
+                    out.add(e);
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    static List<Entry> unsent(Context c) {
+        long from = Rules.st(c).getLong(PREF_SENT, 0);
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : all(c)) if (e.t > from) out.add(e);
+        return out;
+    }
+
+    static String format(List<Entry> list) {
+        StringBuilder sb = new StringBuilder();
+        for (Entry e : list) {
+            sb.append(Instant.ofEpochMilli(e.t).atZone(ZoneId.systemDefault()).format(STAMP))
+                    .append("  ·  ").append(e.source).append('\n')
+                    .append(e.text).append("\n\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private static void copy(Context c, String text) {
+        try {
+            ClipboardManager cm = c.getSystemService(ClipboardManager.class);
+            cm.setPrimaryClip(ClipData.newPlainText("Gate notes", text));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Opens the saved doc, in the Docs app if it is installed. */
+    static boolean openDoc(Context c) {
+        String url = Config.docUrl(c);
+        if (url.isEmpty()) return false;
+        if (!url.startsWith("http")) url = "https://" + url;
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (Ui.installed(c, DOCS_PKG)) view.setPackage(DOCS_PKG);
+        try {
+            c.startActivity(view);
+            return true;
+        } catch (Throwable t) {
+            try {
+                c.startActivity(view.setPackage(null));
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+    }
+
+    /** The one screen for notes: what is waiting, send it to the doc, or copy everything. */
+    static void showDialog(Activity a, Runnable onChange) {
+        List<Entry> fresh = unsent(a);
+        List<Entry> every = all(a);
+        String body;
+        if (every.isEmpty()) {
+            body = "No notes yet. Notes from breaks, your inbox and the morning journal land here, "
+                    + "each with the time and where it came from.";
+        } else if (fresh.isEmpty()) {
+            body = "Everything is already sent to your doc (" + every.size() + " notes).";
+        } else {
+            body = fresh.size() + " new:\n\n" + format(fresh);
+        }
+        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("Notes").setMessage(body)
+                .setNegativeButton("Close", null);
+        if (!fresh.isEmpty()) {
+            b.setPositiveButton("Send to my Google Doc", (d, w) -> send(a, fresh, onChange));
+        }
+        if (!every.isEmpty()) {
+            b.setNeutralButton("Copy everything", (d, w) -> {
+                copy(a, format(every));
+                Toast.makeText(a, "Copied all " + every.size() + " notes", Toast.LENGTH_SHORT).show();
+            });
+        }
+        b.show();
+    }
+
+    private static void send(Activity a, List<Entry> fresh, Runnable onChange) {
+        copy(a, format(fresh));
+        long last = fresh.get(fresh.size() - 1).t;
+        Rules.st(a).edit().putLong(PREF_SENT, last).apply();
+        if (onChange != null) onChange.run();
+        if (Config.docUrl(a).isEmpty()) {
+            Toast.makeText(a, "Copied. Add the link to your doc in Gate settings to open it from here.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(a, "Copied. Paste at the end of the doc.", Toast.LENGTH_LONG).show();
+        if (!openDoc(a)) {
+            Toast.makeText(a, "Couldn't open the doc. The notes are on your clipboard.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private Notes() {}
+}

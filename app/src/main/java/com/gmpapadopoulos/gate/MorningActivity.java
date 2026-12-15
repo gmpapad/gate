@@ -241,6 +241,7 @@ public class MorningActivity extends Activity {
             w.write(day + note + "\n" + text + "\n\n");
         } catch (Exception ignored) {
         }
+        Notes.add(this, "Morning journal" + note, text.isEmpty() ? "(nothing written)" : text);
     }
 
     private void buzz(long ms) {

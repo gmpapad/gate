@@ -155,6 +155,22 @@ public class GateActivity extends Activity {
             col.addView(mg);
         }
 
+        if (KIND_PEOPLE.equals(kind) && pkg != null && pkg.startsWith("com.whatsapp")
+                && !s.vips.isEmpty()) {
+            col.addView(Ui.text(this, "Want to talk to someone? Start the chat yourself:", 15, false, true),
+                    Ui.lp(this, 8));
+            for (int i = 0; i < s.vips.size() && i < 5; i++) {
+                final String[] v = s.vips.get(i);
+                Button vb = Ui.secondary(this, "Message " + v[0]);
+                vb.setOnClickListener(x -> {
+                    GateLog.add(this, GateLog.OPENED, label, "Wrote to " + v[0], 0);
+                    Chats.openWhatsApp(this, pkg, v[1]);
+                    finish();
+                });
+                col.addView(vb);
+            }
+        }
+
         Button back = Ui.primary(this, KIND_TIMEUP.equals(kind) ? "Done" : "Back to what I was doing");
         back.setOnClickListener(v -> goBack());
         col.addView(back, Ui.lp(this, 28));

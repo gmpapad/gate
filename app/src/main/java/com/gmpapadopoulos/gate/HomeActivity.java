@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,12 +18,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -187,17 +181,7 @@ public class HomeActivity extends Activity {
     }
 
     private void openChat(String digits) {
-        GateService.passOnce.put("com.whatsapp", System.currentTimeMillis() + 8000);
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + digits))
-                .setPackage("com.whatsapp").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(i);
-        } catch (Throwable t) {
-            try {
-                startActivity(i.setPackage(null));
-            } catch (Throwable ignored) {
-            }
-        }
+        Chats.openWhatsApp(this, "com.whatsapp", digits);
     }
 
     private void loadApps() {
@@ -237,61 +221,19 @@ public class HomeActivity extends Activity {
         if (shown == 0) results.addView(Ui.text(this, "No app by that name.", 14, false, true));
     }
 
-    // Capture inbox, kept in a file on the phone.
-
-    private File capFile() {
-        return new File(getFilesDir(), "captures.txt");
-    }
+    // Capture inbox: notes go to the shared notes log, with a timestamp.
 
     private void addCapture(String t) {
-        String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
-        try (FileWriter w = new FileWriter(capFile(), true)) {
-            w.write(stamp + "  " + t.replace('\n', ' ') + "\n");
-        } catch (Exception ignored) {
-        }
-    }
-
-    private List<String> captures() {
-        List<String> out = new ArrayList<>();
-        if (!capFile().exists()) return out;
-        try (BufferedReader r = new BufferedReader(new FileReader(capFile()))) {
-            String line;
-            while ((line = r.readLine()) != null) if (!line.trim().isEmpty()) out.add(line);
-        } catch (Exception ignored) {
-        }
-        return out;
+        Notes.add(this, "Capture", t);
     }
 
     private void refreshInbox() {
-        inbox.setText("Inbox (" + captures().size() + ")");
+        int n = Notes.unsent(this).size();
+        inbox.setText(n == 0 ? "Notes" : "Notes (" + n + " new)");
     }
 
     private void showInbox() {
-        List<String> c = captures();
-        String body = c.isEmpty() ? "Nothing captured yet." : String.join("\n", c);
-        new AlertDialog.Builder(this)
-                .setTitle("Inbox")
-                .setMessage(body)
-                .setPositiveButton("Send all", (d, w) -> {
-                    Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_SUBJECT, "Gate inbox")
-                            .putExtra(Intent.EXTRA_TEXT, body);
-                    try {
-                        startActivity(Intent.createChooser(send, "Send inbox to"));
-                    } catch (Throwable ignored) {
-                    }
-                })
-                .setNeutralButton("Clear", (d, w) -> new AlertDialog.Builder(this)
-                        .setMessage("Clear the inbox? Send it somewhere first if you need it.")
-                        .setPositiveButton("Clear", (d2, w2) -> {
-                            //noinspection ResultOfMethodCallIgnored
-                            capFile().delete();
-                            refreshInbox();
-                        })
-                        .setNegativeButton("Keep", null)
-                        .show())
-                .setNegativeButton("Close", null)
-                .show();
+        Notes.showDialog(this, this::refreshInbox);
     }
 
     @SuppressWarnings("unused")
