@@ -40,6 +40,7 @@ public class HomeActivity extends Activity {
     private TextView status;
     private Button inbox;
     private LinearLayout vipRow;
+    private LinearLayout todayBox;
     private LinearLayout results;
     private EditText search;
 
@@ -68,20 +69,9 @@ public class HomeActivity extends Activity {
 
         // Today
         col.addView(Ui.header(this, "Today"));
-        for (int i = 1; i <= 3; i++) {
-            String key = "p" + i;
-            EditText e = Ui.field(this, i == 1 ? "The one thing" : "Then", false, false);
-            e.setSingleLine(true);
-            e.setText(st.getString(key, ""));
-            e.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
-                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-                @Override public void afterTextChanged(Editable s) {
-                    st.edit().putString(key, s.toString()).apply();
-                }
-            });
-            col.addView(e);
-        }
+        todayBox = new LinearLayout(this);
+        todayBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(todayBox);
 
         // Capture
         col.addView(Ui.header(this, "Capture"));
@@ -135,6 +125,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        refreshToday();
         refreshVips();
         refreshInbox();
         handler.post(clockTick);
@@ -161,6 +152,45 @@ public class HomeActivity extends Activity {
         else if (Config.get(this).grayOn && Rules.grayWindow()) s = "Wind-down. Grey until 07:00.";
         else s = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
         status.setText(s);
+    }
+
+    /** Today from Michalis OS if the calendar has it, otherwise three lines you type yourself. */
+    private void refreshToday() {
+        todayBox.removeAllViews();
+        OsDay os = OsDay.today(this);
+        if (os != null) {
+            todayBox.addView(Ui.text(this, os.outcome, 21, true, false));
+            for (String t : os.tasks) todayBox.addView(Ui.text(this, "\u2022  " + t, 16, false, false));
+            if (!os.first.isEmpty()) {
+                todayBox.addView(Ui.text(this, "First step: " + os.first, 15, false, true), Ui.lp(this, 4));
+            }
+        } else {
+            SharedPreferences st = Rules.st(this);
+            for (int i = 1; i <= 3; i++) {
+                String key = "p" + i;
+                EditText e = Ui.field(this, i == 1 ? "The one thing" : "Then", false, false);
+                e.setSingleLine(true);
+                e.setText(st.getString(key, ""));
+                e.addTextChangedListener(new TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                    @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                    @Override public void afterTextChanged(Editable s) {
+                        st.edit().putString(key, s.toString()).apply();
+                    }
+                });
+                todayBox.addView(e);
+            }
+            if (!OsDay.allowed(this)) {
+                todayBox.addView(Ui.text(this,
+                        "To see your Michalis OS day here, allow calendar access in Gate settings.",
+                        13, false, true));
+            }
+        }
+        if (!Config.osUrl(this).isEmpty()) {
+            Button openOs = Ui.secondary(this, "Open Michalis OS");
+            openOs.setOnClickListener(v -> Chats.openOs(this));
+            todayBox.addView(openOs, Ui.lp(this, 6));
+        }
     }
 
     private void refreshVips() {

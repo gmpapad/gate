@@ -228,6 +228,14 @@ final class Config {
         cache = null;
     }
 
+    static final String DEFAULT_OS_URL = "https://claude.ai/artifact/WA54aVeezDhpM6NnisH2HN";
+
+    static String osUrl(Context c) { return sp(c).getString("osUrl", DEFAULT_OS_URL); }
+
+    static void setOsUrl(Context c, String url) {
+        sp(c).edit().putString("osUrl", url.trim()).apply();
+    }
+
     static String docUrl(Context c) { return sp(c).getString("docUrl", ""); }
 
     static void setDocUrl(Context c, String url) {

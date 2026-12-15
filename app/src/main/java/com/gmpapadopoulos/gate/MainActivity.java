@@ -46,6 +46,8 @@ public class MainActivity extends Activity {
     private Switch travel;
     private Button pauseBtn;
     private EditText docUrl;
+    private EditText osUrl;
+    private TextView osStatus;
     private Button notesBtn;
     private TextView grayStatus;
     private TextView adminStatus;
@@ -148,6 +150,23 @@ public class MainActivity extends Activity {
         notesBtn.setOnClickListener(v -> Notes.showDialog(this, this::refreshNotesBtn));
         col.addView(notesBtn, Ui.lp(this, 6));
         refreshNotesBtn();
+
+        // Michalis OS
+        col.addView(Ui.header(this, "Michalis OS"));
+        col.addView(Ui.text(this,
+                "Gate's home screen can show today's outcome and tasks from your Michalis OS brief, and "
+                        + "open the dashboard. The brief leaves a calendar event starting with [OS]. Gate "
+                        + "reads it from the calendar on your phone, so Gate still needs no internet.",
+                14, false, true));
+        osUrl = Ui.field(this, "https://claude.ai/artifact/...", false, false);
+        osUrl.setText(Config.osUrl(this));
+        col.addView(osUrl, Ui.lp(this, 6));
+        osStatus = Ui.text(this, "", 14, false, false);
+        col.addView(osStatus, Ui.lp(this, 6));
+        Button osAllow = Ui.secondary(this, "Allow calendar access");
+        osAllow.setOnClickListener(v -> requestPermissions(
+                new String[]{android.Manifest.permission.READ_CALENDAR}, 7));
+        col.addView(osAllow);
 
         // Apps
         col.addView(Ui.header(this, "Apps behind the gate"));
@@ -266,6 +285,7 @@ public class MainActivity extends Activity {
         if (people == null) return;
         Config.savePeopleCombined(this, people.getText().toString());
         Config.setDocUrl(this, docUrl.getText().toString());
+        Config.setOsUrl(this, osUrl.getText().toString());
         Config.save(this,
                 Config.peopleRaw(this),
                 sites.getText().toString(),
@@ -275,6 +295,13 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         refreshNotesBtn();
+        if (osStatus != null) {
+            OsDay od = OsDay.allowed(this) ? OsDay.today(this) : null;
+            osStatus.setText(!OsDay.allowed(this)
+                    ? "Calendar access: off."
+                    : od != null ? "Calendar access: on. Found today's brief: " + od.outcome
+                    : "Calendar access: on. No [OS] event for today yet.");
+        }
         boolean notifOn = false;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
