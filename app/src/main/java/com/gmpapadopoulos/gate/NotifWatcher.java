@@ -1,0 +1,183 @@
+package com.gmpapadopoulos.gate;
+
+import android.app.Notification;
+import android.content.Context;
+import android.os.Bundle;
+import android.os.Parcelable;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Sees which chats have unread messages, so the gate can tell whether someone who matters wrote.
+ * It reads chat names and message counts. It doesn't store message text anywhere.
+ */
+public class NotifWatcher extends NotificationListenerService {
+
+    static volatile NotifWatcher instance;
+
+    /** Package -> time a counting notification (your person, a piled-up chat, a call) was tapped. */
+    private static final Map<String, Long> tappedCounting = new ConcurrentHashMap<>();
+
+    private static final Pattern COUNT = Pattern.compile(
+            "(\\d+)\\s+(?:new\\s+|νέα\\s+)?(?:messages|μηνύματα)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    static final class Decision {
+        final boolean allow;
+        final String headline;
+        final String detail;
+
+        private Decision(boolean allow, String headline, String detail) {
+            this.allow = allow;
+            this.headline = headline;
+            this.detail = detail;
+        }
+
+        static Decision allow(String why) { return new Decision(true, why, ""); }
+
+        static Decision deny(String headline, String detail) { return new Decision(false, headline, detail); }
+
+        static Decision unknown() {
+            return new Decision(false, "Gate can't see your notifications.",
+                    "Notification access is off, so it can't tell who wrote. Turn it on in the Gate app.");
+        }
+    }
+
+    static final class Conv {
+        String title = "";
+        boolean group;
+        boolean call;
+        int count = 1;
+    }
+
+    @Override
+    public void onListenerConnected() {
+        instance = this;
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        if (instance == this) instance = null;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (instance == this) instance = null;
+        super.onDestroy();
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
+        if (reason != REASON_CLICK || sbn == null) return;
+        Conv c = read(sbn);
+        if (c == null) return;
+        Config.Snapshot s = Config.get(this);
+        if (c.call || (!c.group && s.isPerson(c.title)) || c.count >= s.threshold) {
+            tappedCounting.put(sbn.getPackageName(), System.currentTimeMillis());
+        }
+    }
+
+    static Conv read(StatusBarNotification sbn) {
+        Notification n = sbn.getNotification();
+        if (n == null) return null;
+        if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
+        Conv c = new Conv();
+        c.call = Notification.CATEGORY_CALL.equals(n.category);
+        if (!c.call && (n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0) {
+            return null;
+        }
+        Bundle e = n.extras != null ? n.extras : new Bundle();
+        CharSequence conv = e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
+        CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence chosen = conv != null ? conv : title;
+        c.title = chosen == null ? "" : chosen.toString();
+        c.group = e.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false);
+
+        Parcelable[] msgs = e.getParcelableArray(Notification.EXTRA_MESSAGES);
+        int count = (msgs != null && msgs.length > 0) ? msgs.length : 1;
+        count = Math.max(count, parse(conv));
+        count = Math.max(count, parse(title));
+        count = Math.max(count, parse(e.getCharSequence(Notification.EXTRA_TEXT)));
+        count = Math.max(count, parse(e.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)));
+        count = Math.max(count, parse(e.getCharSequence(Notification.EXTRA_SUB_TEXT)));
+        c.count = count;
+
+        // "Maria (3 messages)" -> "Maria"
+        c.title = c.title.replaceAll("\\s*\\(\\d+[^)]*\\)\\s*$", "").trim();
+        return c;
+    }
+
+    private static int parse(CharSequence cs) {
+        if (cs == null) return 0;
+        Matcher m = COUNT.matcher(cs);
+        int best = 0;
+        while (m.find()) {
+            try {
+                best = Math.max(best, Integer.parseInt(m.group(1)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return best;
+    }
+
+    /** Should this messaging app open right now? */
+    static Decision evaluate(Context ctx, String pkg) {
+        NotifWatcher w = instance;
+        if (w == null) return Decision.unknown();
+
+        Long tapped = tappedCounting.remove(pkg);
+        if (tapped != null && System.currentTimeMillis() - tapped < 20_000) {
+            return Decision.allow("You tapped a message that counts");
+        }
+
+        StatusBarNotification[] all;
+        try {
+            all = w.getActiveNotifications();
+        } catch (Throwable t) {
+            return Decision.unknown();
+        }
+        if (all == null) return Decision.unknown();
+
+        Config.Snapshot s = Config.get(ctx);
+        Map<String, Integer> perChat = new LinkedHashMap<>();
+        String person = null;
+        for (StatusBarNotification sbn : all) {
+            if (!pkg.equals(sbn.getPackageName())) continue;
+            Conv c = read(sbn);
+            if (c == null) continue;
+            if (c.call) return Decision.allow("Someone is calling");
+            String key = c.title.isEmpty() ? "a chat" : c.title;
+            perChat.merge(key, c.count, Integer::sum);
+            if (person == null && !c.group && s.isPerson(c.title)) person = c.title;
+        }
+        if (person != null) return Decision.allow(person + " wrote to you");
+
+        int total = 0;
+        for (Map.Entry<String, Integer> en : perChat.entrySet()) {
+            total += en.getValue();
+            if (en.getValue() >= s.threshold) {
+                return Decision.allow(en.getKey() + " has " + en.getValue() + " new messages");
+            }
+        }
+
+        int chats = perChat.size();
+        String detail;
+        if (total == 0) {
+            detail = "No new messages at all.";
+        } else {
+            detail = total + (total == 1 ? " new message in " : " new messages in ") + chats
+                    + (chats == 1 ? " chat" : " chats")
+                    + ". None from your people, and nothing has piled up.";
+        }
+        if (s.people.isEmpty()) {
+            detail += "\n\nYour list of people is still empty, so for now only calls and piled-up chats open it.";
+        }
+        return Decision.deny("Nothing from your people.", detail);
+    }
+}
