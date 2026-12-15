@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
         col.addView(recentText);
 
         col.addView(Ui.text(this,
-                "Everything stays on this phone. Gate has no internet access.", 12, false, true),
+                "Gate has no internet access. Notes and reports leave this phone only when you copy or send them yourself.", 12, false, true),
                 Ui.lp(this, 24));
     }
 

@@ -7,7 +7,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
+import android.media.AudioManager;
 import android.os.Handler;
+import android.os.PowerManager;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
@@ -66,6 +68,17 @@ public class GateService extends AccessibilityService {
     protected void onServiceConnected() {
         instance = this;
         Diag.log(this, "Gate service connected");
+        calmMark = Rules.st(this).getLong("calmMark", 0);
+        if (calmMark > 0) flushCalm(false); // the service restarted in the middle of a Calm stretch
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null && root.getPackageName() != null && isCalm(root.getPackageName().toString())) {
+                fgPkg = root.getPackageName().toString();
+                setCalmMark(System.currentTimeMillis()); // still in Calm: keep counting
+            }
+        } catch (Throwable t) {
+            Diag.e(this, "find the open app after a restart", t);
+        }
         Rules.init(this);
         handler.removeCallbacks(tickTask);
         handler.post(tickTask);
@@ -82,32 +95,7 @@ public class GateService extends AccessibilityService {
     }
 
     private void enforceGray() {
-        if (!canGray(this)) return;
-        boolean want = Config.get(this).grayOn && Rules.grayWindow();
-        SharedPreferences st = Rules.st(this);
-        boolean ours = st.getBoolean("grayByGate", false);
-        ContentResolver cr = getContentResolver();
-        try {
-            if (want) {
-                int on = Settings.Secure.getInt(cr, "accessibility_display_daltonizer_enabled", 0);
-                int mode = Settings.Secure.getInt(cr, "accessibility_display_daltonizer", -1);
-                if (!ours) {
-                    // Remember how the screen was set, so it can be put back exactly.
-                    st.edit().putInt("grayPrevOn", on).putInt("grayPrevMode", mode)
-                            .putBoolean("grayByGate", true).apply();
-                }
-                if (mode != 0) Settings.Secure.putInt(cr, "accessibility_display_daltonizer", 0);
-                if (on != 1) Settings.Secure.putInt(cr, "accessibility_display_daltonizer_enabled", 1);
-            } else if (ours) {
-                int prevOn = st.getInt("grayPrevOn", 0);
-                int prevMode = st.getInt("grayPrevMode", -1);
-                if (prevMode != -1) Settings.Secure.putInt(cr, "accessibility_display_daltonizer", prevMode);
-                Settings.Secure.putInt(cr, "accessibility_display_daltonizer_enabled", prevOn);
-                st.edit().putBoolean("grayByGate", false).apply();
-            }
-        } catch (Throwable t) {
-            Diag.e(this, "grey screen", t);
-        }
+        Gray.apply(this, Config.get(this).grayOn && Rules.grayWindow());
     }
 
     private static boolean isCalm(String pkg) {
@@ -116,17 +104,31 @@ public class GateService extends AccessibilityService {
         return false;
     }
 
-    /** Adds the time since the last mark to today's Calm total. Only counts from 07:00. */
+    private boolean awake() {
+        try {
+            PowerManager pm = getSystemService(PowerManager.class);
+            AudioManager am = getSystemService(AudioManager.class);
+            return (pm != null && pm.isInteractive()) || (am != null && am.isMusicActive());
+        } catch (Throwable t) {
+            Diag.e(this, "check screen and audio", t);
+            return true;
+        }
+    }
+
+    private void setCalmMark(long t) {
+        calmMark = t;
+        Rules.st(this).edit().putLong("calmMark", t).apply();
+    }
+
+    /**
+     * Adds the time since the last mark to today's Calm total. The mark is saved, so a restart
+     * of the service loses at most one short stretch. A locked screen still counts while audio plays.
+     */
     private void flushCalm(boolean keepGoing) {
         if (calmMark <= 0) return;
         long now = System.currentTimeMillis();
-        if (Rules.hour() >= Rules.NIGHT_END) Rules.addCalm(this, Math.min(now - calmMark, 180_000));
-        calmMark = keepGoing ? now : 0;
-    }
-
-    static boolean canGray(android.content.Context c) {
-        return c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
-                == PackageManager.PERMISSION_GRANTED;
+        Rules.addCalm(this, Rules.calmDelta(calmMark, now, awake(), Rules.hour() >= Rules.NIGHT_END));
+        setCalmMark(keepGoing ? now : 0);
     }
 
     /** Three opens of the same gated app in a minute, or four different apps in 90 seconds. */
@@ -160,6 +162,8 @@ public class GateService extends AccessibilityService {
     @Override
     public void onDestroy() {
         Diag.log(this, "Gate service stopped");
+        flushCalm(false);
+        Gray.apply(this, false); // never leave the screen grey when Gate isn't running
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -208,7 +212,7 @@ public class GateService extends AccessibilityService {
         fgPkg = pkg;
         lastFgPkg = pkg;
         lastFgAt = System.currentTimeMillis();
-        if (isCalm(pkg)) calmMark = System.currentTimeMillis();
+        if (isCalm(pkg)) setCalmMark(System.currentTimeMillis());
         boolean mine = pkg.equals(getPackageName());
         if (!mine && visitAllowed != null && !visitAllowed.equals(pkg)) visitAllowed = null;
         if (mine) return;

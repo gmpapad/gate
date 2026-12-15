@@ -109,11 +109,16 @@ public class NotifWatcher extends NotificationListenerService {
         c.count = count;
 
         // "Maria (3 messages)" -> "Maria"
-        c.title = c.title.replaceAll("\\s*\\(\\d+[^)]*\\)\\s*$", "").trim();
+        c.title = cleanTitle(c.title);
         return c;
     }
 
-    private static int parse(CharSequence cs) {
+    /** "Maria (3 messages)" becomes "Maria". */
+    static String cleanTitle(String t) {
+        return t == null ? "" : t.replaceAll("\\s*\\(\\d+[^)]*\\)\\s*$", "").trim();
+    }
+
+    static int parse(CharSequence cs) {
         if (cs == null) return 0;
         Matcher m = COUNT.matcher(cs);
         int best = 0;
@@ -189,6 +194,12 @@ public class NotifWatcher extends NotificationListenerService {
 
     /** For the Health screen: what Gate sees in each messaging app, and what it would do. */
     static String describe(Context ctx) {
+        return describe(ctx, false);
+    }
+
+    /** redact = true replaces chat names with "chat 1", "chat 2" so the report is safe to share. */
+    static String describe(Context ctx, boolean redact) {
+        int n = 0;
         NotifWatcher w = instance;
         if (w == null) return "Gate isn't connected to your notifications yet. Check notification access.";
         StatusBarNotification[] all;
@@ -208,7 +219,10 @@ public class NotifWatcher extends NotificationListenerService {
                     if (!pkg.equals(sbn.getPackageName())) continue;
                     Conv c = read(sbn);
                     if (c == null) continue;
-                    part.append("   ").append(c.call ? "Call" : c.title.isEmpty() ? "(no name)" : c.title)
+                    n++;
+                    String shown = c.call ? "Call" : c.title.isEmpty() ? "(no name)"
+                            : redact ? "chat " + n : c.title;
+                    part.append("   ").append(shown)
                             .append(", ").append(c.group ? "group" : "one person")
                             .append(", ").append(c.count).append(c.count == 1 ? " message" : " messages");
                     if (!c.group && !c.call && s.isPerson(c.title)) part.append(", ON YOUR LIST");

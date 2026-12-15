@@ -86,6 +86,18 @@ final class Rules {
         st(c).edit().putLong("calm_" + today(), calmMs(c) + ms).apply();
     }
 
+    /** Longest stretch one check can add, so a stalled timer can't hand out minutes. */
+    static final long CALM_CAP_MS = 120_000;
+
+    /**
+     * How much of the time since the mark counts as Calm time. Nothing before 07:00 and nothing
+     * while the screen is off with no audio playing.
+     */
+    static long calmDelta(long markMs, long nowMs, boolean awake, boolean afterSeven) {
+        if (markMs <= 0 || !awake || !afterSeven) return 0;
+        return Math.max(0, Math.min(nowMs - markMs, CALM_CAP_MS));
+    }
+
     static boolean calmDone(Context c) {
         return calmMs(c) >= MEDITATION_MS;
     }
@@ -123,9 +135,16 @@ final class Rules {
     /** Which rule, if any, stands in front of this app right now. */
     static String blockFor(Context c, String pkg) {
         if (pkg == null) return null;
-        if (nightActive(c) && !nightSafe(c, pkg)) return NIGHT;
-        if (cooldownActive(c) && !daySafe(c, pkg)) return COOLDOWN;
-        if (morningActive(c) && !daySafe(c, pkg)) return MORNING;
+        return pick(nightActive(c), cooldownActive(c), morningActive(c),
+                nightSafe(c, pkg), daySafe(c, pkg));
+    }
+
+    /** Which rule wins when several apply: night first, then a break, then the morning ritual. */
+    static String pick(boolean night, boolean cooldown, boolean morning,
+                       boolean nightSafe, boolean daySafe) {
+        if (night && !nightSafe) return NIGHT;
+        if (cooldown && !daySafe) return COOLDOWN;
+        if (morning && !daySafe) return MORNING;
         return null;
     }
 

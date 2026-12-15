@@ -85,17 +85,30 @@ public class HealthActivity extends Activity {
         diag = Ui.text(this, "", 12, false, true);
         diag.setTypeface(Typeface.MONOSPACE);
         col.addView(diag);
-        Button copy = Ui.secondary(this, "Copy this report");
-        copy.setOnClickListener(v -> {
-            try {
-                getSystemService(ClipboardManager.class).setPrimaryClip(
-                        ClipData.newPlainText("Gate report", status.getText() + "\n\n" + seen.getText()
-                                + "\n\n" + diag.getText()));
-                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-            } catch (Throwable ignored) {
+        Button copy = Ui.secondary(this, "Copy report (names and addresses hidden)");
+        copy.setOnClickListener(v -> copyReport(false));
+        col.addView(copy);
+        Button copyAll = Ui.secondary(this, "Copy detailed report (includes names)");
+        copyAll.setOnClickListener(v -> copyReport(true));
+        col.addView(copyAll);
+
+        col.addView(Ui.header(this, "Stuck in grey?"));
+        col.addView(Ui.text(this,
+                "If Gate's service has stopped, the screen can stay grey. This puts your own colour "
+                        + "settings back. While Gate is running, grey is on purpose until 08:30.",
+                14, false, true));
+        Button restore = Ui.secondary(this, "Restore my screen colours");
+        restore.setOnClickListener(v -> {
+            if (GateService.instance != null) {
+                Toast.makeText(this, "Gate is running, so it manages the grey screen itself.",
+                        Toast.LENGTH_LONG).show();
+            } else {
+                Gray.apply(this, false);
+                Toast.makeText(this, "Colours restored", Toast.LENGTH_SHORT).show();
+                refreshAll();
             }
         });
-        col.addView(copy);
+        col.addView(restore);
 
         setContentView(Ui.screen(this, col));
     }
@@ -106,8 +119,20 @@ public class HealthActivity extends Activity {
         refreshAll();
     }
 
+    private void copyReport(boolean detailed) {
+        try {
+            String text = statusText(detailed) + "\n\n" + NotifWatcher.describe(this, !detailed)
+                    + "\n\n" + String.join("\n", Diag.tail(this, 25));
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Gate report", text));
+            Toast.makeText(this, detailed ? "Copied, with names" : "Copied, names hidden",
+                    Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            Diag.e(this, "copy report", t);
+        }
+    }
+
     private void refreshAll() {
-        status.setText(statusText());
+        status.setText(statusText(true));
         seen.setText(NotifWatcher.describe(this));
         refreshName();
         List<String> lines = Diag.tail(this, 25);
@@ -127,12 +152,13 @@ public class HealthActivity extends Activity {
                 + (Config.get(this).people.isEmpty() ? " Your list is empty." : ""));
     }
 
-    private String statusText() {
+    private String statusText(boolean detailed) {
         StringBuilder sb = new StringBuilder();
         sb.append(line(a11yState(), "Gate service (sees which app opens)"));
         sb.append(line(notifState(), "Notification access (sees who wrote)"));
         sb.append(line(GateService.canGray(this) ? "OK" : "OFF", "Grey screen permission"
                 + (GateService.canGray(this) ? "" : " (needs the adb command once)")));
+        sb.append(line(Gray.ours(this) ? "ON" : "off", "Grey screen switched on by Gate right now"));
         sb.append(line(OsDay.allowed(this) ? "OK" : "OFF", "Calendar access (Michalis OS on the home screen)"));
         boolean admin = false;
         try {
@@ -149,7 +175,8 @@ public class HealthActivity extends Activity {
         sb.append("\nLast app Gate saw: ").append(GateService.lastFgAt == 0 ? "none yet"
                 : Ui.label(this, GateService.lastFgPkg) + ", " + ago + " seconds ago");
         sb.append("\nLast browser address: ")
-                .append(GateService.lastAddress.isEmpty() ? "none yet" : GateService.lastAddress);
+                .append(GateService.lastAddress.isEmpty() ? "none yet"
+                        : detailed ? GateService.lastAddress : Config.cleanSite(GateService.lastAddress));
         return sb.toString();
     }
 
