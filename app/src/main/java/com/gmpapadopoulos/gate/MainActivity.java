@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
                 ? "Gate hasn't read a browser address yet. Open a site and come back here to check."
                 : "Last address Gate saw in your browser: " + addr);
 
-        grayStatus.setText(GateService.canGray(this)
+        grayStatus.setText(Gray.canWrite(this)
                 ? "Grey screen permission: granted."
                 : "Grey screen needs a one-time permission from a computer. With the phone plugged in "
                         + "and USB debugging on, run:\nadb shell pm grant " + getPackageName()

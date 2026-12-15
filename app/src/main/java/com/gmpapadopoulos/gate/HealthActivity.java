@@ -156,8 +156,8 @@ public class HealthActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         sb.append(line(a11yState(), "Gate service (sees which app opens)"));
         sb.append(line(notifState(), "Notification access (sees who wrote)"));
-        sb.append(line(GateService.canGray(this) ? "OK" : "OFF", "Grey screen permission"
-                + (GateService.canGray(this) ? "" : " (needs the adb command once)")));
+        sb.append(line(Gray.canWrite(this) ? "OK" : "OFF", "Grey screen permission"
+                + (Gray.canWrite(this) ? "" : " (needs the adb command once)")));
         sb.append(line(Gray.ours(this) ? "ON" : "off", "Grey screen switched on by Gate right now"));
         sb.append(line(OsDay.allowed(this) ? "OK" : "OFF", "Calendar access (Michalis OS on the home screen)"));
         boolean admin = false;
