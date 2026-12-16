@@ -56,9 +56,33 @@ public class NotifWatcher extends NotificationListenerService {
         int count = 1;
     }
 
+    /** Package -> {time, reason} of the latest message that earns a visit. Survives WhatsApp clearing it. */
+    private static final Map<String, Object[]> earned = new ConcurrentHashMap<>();
+
     @Override
     public void onListenerConnected() {
         instance = this;
+        Keeper.watch(this);
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn) {
+        try {
+            if (sbn == null || !Config.MESSAGING.contains(sbn.getPackageName())) return;
+            Conv c = read(sbn);
+            if (c == null) return;
+            Config.Snapshot s = Config.get(this);
+            String why = null;
+            if (c.call) why = "Someone is calling";
+            else if (!c.group && s.isPerson(c.title)) why = c.title + " wrote to you";
+            else if (c.count >= s.threshold) why = (c.title.isEmpty() ? "A chat" : c.title) + " has " + c.count + " new messages";
+            if (why == null) return;
+            Object[] old = earned.get(sbn.getPackageName());
+            long t = sbn.getPostTime();
+            if (old == null || (Long) old[0] < t) earned.put(sbn.getPackageName(), new Object[]{t, why});
+        } catch (Throwable t) {
+            Diag.e(this, "note a new message", t);
+        }
     }
 
     @Override
@@ -156,10 +180,16 @@ public class NotifWatcher extends NotificationListenerService {
         if (all == null) return Decision.unknown();
 
         Config.Snapshot s = Config.get(ctx);
+        long spent = Rules.visitEndedAt(ctx, pkg);
+        Object[] e = earned.get(pkg);
+        if (e != null && (Long) e[0] > spent && System.currentTimeMillis() - (Long) e[0] < 12 * 3600_000L) {
+            return Decision.allow((String) e[1]);
+        }
         Map<String, Integer> perChat = new LinkedHashMap<>();
         String person = null;
         for (StatusBarNotification sbn : all) {
             if (!pkg.equals(sbn.getPackageName())) continue;
+            if (sbn.getPostTime() <= spent) continue; // already used up by an earlier visit
             Conv c = read(sbn);
             if (c == null) continue;
             if (c.call) return Decision.allow("Someone is calling");

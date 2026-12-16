@@ -65,12 +65,7 @@ final class Config {
             "com.google.android.calculator", "com.x8bit.bitwarden", "com.onepassword.android",
             "com.google.android.apps.nexuslauncher", "com.android.launcher3",
             "com.android.emergency", "com.google.android.apps.safetyhub",
-            "com.google.android.apps.photos",
-            // Writing and filing apps: notes, docs, files. Not social, so they stay open on a break.
-            "com.google.android.apps.docs.editors.docs", "com.google.android.apps.docs.editors.sheets",
-            "com.google.android.apps.docs.editors.slides", "com.google.android.apps.docs",
-            "com.google.android.keep", "com.google.android.apps.nbu.files",
-            "com.android.camera2", "com.google.android.apps.tasks",
+            "com.google.android.apps.photos", "com.android.camera2",
             "com.calm.android", "com.calm.evexia"));
 
     /** Buttons on the break screen: label, then the first installed package wins. */
@@ -78,8 +73,6 @@ final class Config {
             {"Phone", "com.google.android.dialer", "com.android.dialer"},
             {"Camera", "com.google.android.GoogleCamera", "com.android.camera2"},
             {"Maps", "com.google.android.apps.maps"},
-            {"Docs", "com.google.android.apps.docs.editors.docs"},
-            {"Keep", "com.google.android.keep"},
     };
 
     /** Windows from these don't count as leaving the app you were in (share sheets, pickers, keyboard). */

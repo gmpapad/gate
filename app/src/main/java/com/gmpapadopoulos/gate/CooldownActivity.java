@@ -82,9 +82,6 @@ public class CooldownActivity extends Activity {
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
         });
         col.addView(save);
-        Button sendNotes = Ui.secondary(this, "Notes: send to my Google Doc");
-        sendNotes.setOnClickListener(v -> Notes.showDialog(this, null));
-        col.addView(sendNotes);
 
         done = Ui.primary(this, "Put the phone down");
         done.setOnClickListener(v -> {

@@ -26,6 +26,7 @@ public class GateActivity extends Activity {
     static final String KIND_PEOPLE = "people";
     static final String KIND_WAIT = "wait";
     static final String KIND_TIMEUP = "timeup";
+    static final String KIND_LOCKED = "locked";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -98,6 +99,10 @@ public class GateActivity extends Activity {
             detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
             reasons = new String[]{"Write to someone", "Check something specific",
                     "Bored or avoiding something", "Not sure"};
+        } else if (KIND_LOCKED.equals(kind)) {
+            headline = orElse(in.getStringExtra(EXTRA_HEADLINE), label + " is shut for now.");
+            detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
+            reasons = null;
         } else if (KIND_TIMEUP.equals(kind)) {
             headline = "Your time on " + label + " is up.";
             detail = "Close it, or take five more minutes.";
@@ -155,22 +160,6 @@ public class GateActivity extends Activity {
             col.addView(mg);
         }
 
-        if (KIND_PEOPLE.equals(kind) && pkg != null && pkg.startsWith("com.whatsapp")
-                && !s.vips.isEmpty()) {
-            col.addView(Ui.text(this, "Want to talk to someone? Start the chat yourself:", 15, false, true),
-                    Ui.lp(this, 8));
-            for (int i = 0; i < s.vips.size() && i < 5; i++) {
-                final String[] v = s.vips.get(i);
-                Button vb = Ui.secondary(this, "Message " + v[0]);
-                vb.setOnClickListener(x -> {
-                    GateLog.add(this, GateLog.OPENED, label, "Wrote to " + v[0], 0);
-                    Chats.openWhatsApp(this, pkg, v[1]);
-                    finish();
-                });
-                col.addView(vb);
-            }
-        }
-
         Button back = Ui.primary(this, KIND_TIMEUP.equals(kind) ? "Done" : "Back to what I was doing");
         back.setOnClickListener(v -> goBack());
         col.addView(back, Ui.lp(this, 28));
@@ -186,6 +175,10 @@ public class GateActivity extends Activity {
 
     private void refreshOpen() {
         if (openBtn == null) return;
+        if (KIND_LOCKED.equals(kind)) {
+            openBtn.setVisibility(View.GONE);
+            return;
+        }
         boolean timeUp = KIND_TIMEUP.equals(kind);
         String verb = timeUp ? "Five more minutes" : "Open anyway";
         if (secondsLeft > 0) {

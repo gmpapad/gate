@@ -11,6 +11,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -57,7 +59,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         Rules.init(this);
         LinearLayout col = Ui.column(this);
-        setContentView(Ui.screen(this, col));
+        mainRoot = Ui.screen(this, col);
+        setContentView(mainRoot);
 
         col.addView(Ui.text(this, "Gate", 32, true, false));
         col.addView(Ui.text(this, "Your phone asks what you came for.", 16, false, true));
@@ -123,10 +126,8 @@ public class MainActivity extends Activity {
                         + "Messenger open when one of them has written. Calls always ring through.",
                 14, false, true));
         col.addView(Ui.text(this,
-                "Add a comma and their number with country code, like  Maria, 30 69 1234 5678  and "
-                        + "that person also gets a button on the gate screen and on Gate's home screen. "
-                        + "It opens their WhatsApp chat straight away, so you can write first instead "
-                        + "of waiting for them. Buttons are WhatsApp only.",
+                "Each visit to WhatsApp or Messenger lasts 3 minutes, then the app closes and stays shut "
+                        + "for 10 minutes. Leaving early ends the visit too. Calls always ring through.",
                 14, false, true), Ui.lp(this, 6));
         people = Ui.field(this, "Maria, 30 69 1234 5678\nMom", true, false);
         people.setText(Config.peopleCombinedRaw(this));
@@ -231,14 +232,79 @@ public class MainActivity extends Activity {
                 Ui.lp(this, 24));
     }
 
+    private View mainRoot;
+    private TextView lockInfo;
+    private Button lockBtn;
+    private View lockRoot;
+
+    private void buildLockScreen() {
+        LinearLayout lc = Ui.column(this);
+        lc.setGravity(Gravity.CENTER_VERTICAL);
+        lc.setMinimumHeight(getResources().getDisplayMetrics().heightPixels - Ui.dp(this, 120));
+        lc.addView(Ui.text(this, "Gate's settings are closed.", 26, true, false));
+        lockInfo = Ui.text(this, "", 16, false, false);
+        lc.addView(lockInfo, Ui.lp(this, 8));
+        lockBtn = Ui.primary(this, "Ask to open them (10 minute wait)");
+        lockBtn.setOnClickListener(v -> {
+            Rules.requestSettingsUnlock(this);
+            updateLock();
+        });
+        lc.addView(lockBtn, Ui.lp(this, 20));
+        Button health = Ui.secondary(this, "Health and test");
+        health.setOnClickListener(v -> startActivity(new Intent(this, HealthActivity.class)));
+        lc.addView(health, Ui.lp(this, 8));
+        lockRoot = Ui.screen(this, lc);
+    }
+
+    private void updateLock() {
+        long now = System.currentTimeMillis();
+        boolean locked = Rules.settingsLocked(this, now);
+        if (!locked) {
+            if (mainRoot != null && lockRoot != null && lockRoot.getParent() != null) {
+                setContentView(mainRoot);
+                refresh();
+            }
+            return;
+        }
+        if (lockRoot == null) buildLockScreen();
+        if (lockRoot.getParent() == null) {
+            saveFieldsIfPossible();
+            setContentView(lockRoot);
+        }
+        long opens = Rules.settingsOpensAt(this);
+        if (opens > 0) {
+            long sec = Math.max(0, (opens - now) / 1000);
+            lockInfo.setText("Opening in " + (sec / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", sec % 60)
+                    + ". They stay open for 5 minutes after that.");
+            lockBtn.setEnabled(false);
+        } else {
+            lockInfo.setText("Between 23:00 and 08:30, and during a break, changes wait 10 minutes. "
+                    + "That is on purpose.");
+            lockBtn.setEnabled(true);
+        }
+        handler.removeCallbacks(lockTick);
+        handler.postDelayed(lockTick, 1000);
+    }
+
+    private final Runnable lockTick = this::updateLock;
+
+    private void saveFieldsIfPossible() {
+        try {
+            saveFields();
+        } catch (Throwable ignored) {
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
+        updateLock();
     }
 
     @Override
     protected void onPause() {
+        handler.removeCallbacks(lockTick);
         saveFields();
         super.onPause();
     }

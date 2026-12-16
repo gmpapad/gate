@@ -194,20 +194,8 @@ public class HomeActivity extends Activity {
     }
 
     private void refreshVips() {
+        // Chat shortcuts are gone: they skipped the gate. Chats open through WhatsApp itself.
         vipRow.removeAllViews();
-        List<String[]> vips = Config.get(this).vips;
-        if (vips.isEmpty()) {
-            vipRow.addView(Ui.text(this,
-                    "Add up to five people in Gate settings. Their chats open straight away, with no gate.",
-                    14, false, true));
-            return;
-        }
-        for (int i = 0; i < vips.size() && i < 5; i++) {
-            String[] v = vips.get(i);
-            Button b = Ui.secondary(this, v[0]);
-            b.setOnClickListener(x -> openChat(v[1]));
-            vipRow.addView(b);
-        }
     }
 
     private void openChat(String digits) {

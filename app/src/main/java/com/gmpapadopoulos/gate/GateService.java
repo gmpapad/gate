@@ -45,7 +45,27 @@ public class GateService extends AccessibilityService {
     private final Runnable browserRecheck = this::checkBrowserNow;
 
     private String fgPkg;
-    private String visitAllowed;
+    /** The messaging app you're in on a sealed visit, and when the visit ends. */
+    private String visitPkg;
+    private long visitEnd;
+    private android.view.WindowManager wm;
+    private android.widget.TextView overlay;
+    private final Runnable visitTick = new Runnable() {
+        @Override
+        public void run() {
+            if (visitPkg == null) return;
+            long left = visitEnd - System.currentTimeMillis();
+            if (left <= 0) {
+                endVisit(true);
+                return;
+            }
+            if (overlay != null) {
+                long sec = (left + 999) / 1000;
+                overlay.setText(Ui.label(GateService.this, visitPkg) + "  " + (sec / 60) + ":" + String.format(Locale.ROOT, "%02d", sec % 60));
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
     private long browserCheckedAt;
     private long siteCooldownUntil;
     private long lastGateAt;
@@ -80,6 +100,8 @@ public class GateService extends AccessibilityService {
             Diag.e(this, "find the open app after a restart", t);
         }
         Rules.init(this);
+        Keeper.watch(this);
+        Keeper.repair(this);
         handler.removeCallbacks(tickTask);
         handler.post(tickTask);
     }
@@ -87,6 +109,8 @@ public class GateService extends AccessibilityService {
     /** Every 10 seconds: keep grayscale in line, and catch a rule that starts while you're in an app. */
     private void tick() {
         enforceGray();
+        Keeper.repair(this);
+        if (visitPkg != null && System.currentTimeMillis() >= visitEnd) endVisit(true);
         if (calmMark > 0 && isCalm(fgPkg)) flushCalm(true);
         String pkg = fgPkg;
         if (pkg == null || pkg.equals(getPackageName())) return;
@@ -96,6 +120,69 @@ public class GateService extends AccessibilityService {
 
     private void enforceGray() {
         Gray.apply(this, Config.get(this).grayOn && Rules.grayWindow());
+    }
+
+    void enforceGrayNow() {
+        enforceGray();
+    }
+
+    /** Starts a sealed visit: a few minutes, a countdown on screen, and no way back in afterwards. */
+    private void startVisit(String pkg) {
+        if (visitPkg != null) endVisit(false);
+        visitPkg = pkg;
+        visitEnd = System.currentTimeMillis() + Rules.VISIT_MS;
+        showOverlay();
+        handler.removeCallbacks(visitTick);
+        handler.post(visitTick);
+        Diag.log(this, "Visit started: " + pkg);
+    }
+
+    private void endVisit(boolean expired) {
+        String pkg = visitPkg;
+        if (pkg == null) return;
+        visitPkg = null;
+        handler.removeCallbacks(visitTick);
+        removeOverlay();
+        Rules.markVisitEnd(this, pkg, System.currentTimeMillis());
+        Diag.log(this, "Visit ended: " + pkg + (expired ? " (time up)" : " (left)"));
+        if (expired && pkg.equals(fgPkg)) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        }
+    }
+
+    private void showOverlay() {
+        try {
+            if (overlay != null) return;
+            wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+            overlay = new android.widget.TextView(this);
+            overlay.setTextColor(0xFFFFFFFF);
+            overlay.setBackgroundColor(0xB3000000);
+            overlay.setTextSize(13);
+            int p = Ui.dp(this, 8);
+            overlay.setPadding(p * 2, p, p * 2, p);
+            android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                    android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+            lp.y = Ui.dp(this, 48);
+            wm.addView(overlay, lp);
+        } catch (Throwable t) {
+            overlay = null;
+            Diag.e(this, "show countdown", t);
+        }
+    }
+
+    private void removeOverlay() {
+        try {
+            if (overlay != null && wm != null) wm.removeView(overlay);
+        } catch (Throwable t) {
+            Diag.e(this, "remove countdown", t);
+        }
+        overlay = null;
     }
 
     private static boolean isCalm(String pkg) {
@@ -163,6 +250,7 @@ public class GateService extends AccessibilityService {
     public void onDestroy() {
         Diag.log(this, "Gate service stopped");
         flushCalm(false);
+        removeOverlay();
         Gray.apply(this, false); // never leave the screen grey when Gate isn't running
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
@@ -214,7 +302,7 @@ public class GateService extends AccessibilityService {
         lastFgAt = System.currentTimeMillis();
         if (isCalm(pkg)) setCalmMark(System.currentTimeMillis());
         boolean mine = pkg.equals(getPackageName());
-        if (!mine && visitAllowed != null && !visitAllowed.equals(pkg)) visitAllowed = null;
+        if (visitPkg != null && !pkg.equals(visitPkg)) endVisit(false); // leaving ends the visit for good
         if (mine) return;
 
         // Calls always ring through, in every mode, at every hour.
@@ -245,16 +333,27 @@ public class GateService extends AccessibilityService {
             return;
         }
         Long once = passOnce.remove(pkg);
-        if ((once != null && once > now) || pkg.equals(visitAllowed)) {
-            visitAllowed = pkg;
+        if (once != null && once > now) {
+            if (mode == Config.PEOPLE) startVisit(pkg);
             return;
         }
+        if (mode == Config.PEOPLE && pkg.equals(visitPkg) && now < visitEnd) return;
 
         if (mode == Config.PEOPLE) {
             if (s.travel) return;
+            long lock = Rules.visitLockedUntil(this, pkg);
+            if (lock > now) {
+                String at = java.time.LocalTime.ofSecondOfDay(
+                        java.time.LocalTime.now().toSecondOfDay()
+                                + (lock - now) / 1000).withSecond(0).withNano(0).toString();
+                showGate(GateActivity.KIND_LOCKED, pkg, null, null,
+                        Ui.label(this, pkg) + " is shut until " + at,
+                        "You had your visit. Calls still ring through.");
+                return;
+            }
             NotifWatcher.Decision d = NotifWatcher.evaluate(this, pkg);
             if (d.allow) {
-                visitAllowed = pkg;
+                startVisit(pkg);
                 GateLog.add(this, GateLog.THROUGH, Ui.label(this, pkg), d.headline, 0);
                 return;
             }

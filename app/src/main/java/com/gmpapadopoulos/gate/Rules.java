@@ -148,6 +148,54 @@ final class Rules {
         return null;
     }
 
+    /** One visit to a messaging app lasts this long, then the app closes. */
+    static final long VISIT_MS = 3 * 60_000L;
+    /** After a visit the app stays shut for this long. Calls still ring through. */
+    static final long VISIT_LOCK_MS = 10 * 60_000L;
+    /** Waiting time before settings open inside the protected hours, and how long they stay open. */
+    static final long SETTINGS_WAIT_MS = 10 * 60_000L;
+    static final long SETTINGS_OPEN_MS = 5 * 60_000L;
+
+    /** Late evening, night, morning ritual hours, or a break: Gate guards itself. */
+    static boolean protectedNow(Context c) {
+        return grayWindow() || nightWindow() || cooldownActive(c);
+    }
+
+    static void markVisitEnd(Context c, String pkg, long now) {
+        st(c).edit().putLong("visitEnd_" + pkg, now)
+                .putLong("visitLock_" + pkg, now + VISIT_LOCK_MS).apply();
+    }
+
+    static long visitEndedAt(Context c, String pkg) {
+        return st(c).getLong("visitEnd_" + pkg, 0);
+    }
+
+    static long visitLockedUntil(Context c, String pkg) {
+        return st(c).getLong("visitLock_" + pkg, 0);
+    }
+
+    /** True while Gate's own settings are closed: protected hours, and no unlock in progress. */
+    static boolean settingsLocked(Context c, long now) {
+        if (!protectedNow(c)) return false;
+        return !settingsOpenAt(st(c).getLong("setOpenAt", 0), st(c).getLong("setOpenUntil", 0), now);
+    }
+
+    static boolean settingsOpenAt(long openAt, long openUntil, long now) {
+        return openAt > 0 && now >= openAt && now < openUntil;
+    }
+
+    static long settingsOpensAt(Context c) {
+        long at = st(c).getLong("setOpenAt", 0);
+        return at > System.currentTimeMillis() ? at : 0;
+    }
+
+    static void requestSettingsUnlock(Context c) {
+        long now = System.currentTimeMillis();
+        if (settingsOpensAt(c) > 0) return; // already waiting
+        st(c).edit().putLong("setOpenAt", now + SETTINGS_WAIT_MS)
+                .putLong("setOpenUntil", now + SETTINGS_WAIT_MS + SETTINGS_OPEN_MS).apply();
+    }
+
     static void markNightOverride(Context c) {
         st(c).edit().putString("nightOverride", today()).apply();
     }
