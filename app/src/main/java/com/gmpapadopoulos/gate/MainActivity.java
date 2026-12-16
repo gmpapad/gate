@@ -126,8 +126,9 @@ public class MainActivity extends Activity {
                         + "Messenger open when one of them has written. Calls always ring through.",
                 14, false, true));
         col.addView(Ui.text(this,
-                "Each visit to WhatsApp or Messenger lasts 3 minutes, then the app closes and stays shut "
-                        + "for 10 minutes. Leaving early ends the visit too. Calls always ring through.",
+                "Each visit lasts 3 minutes, then WhatsApp and Messenger shut together for 10 minutes, and "
+                        + "Instagram, YouTube and your other gated apps and sites shut with them. You can write "
+                        + "first 3 times a day (not 23:00 to 08:30). Calls always ring through.",
                 14, false, true), Ui.lp(this, 6));
         people = Ui.field(this, "Maria, 30 69 1234 5678\nMom", true, false);
         people.setText(Config.peopleCombinedRaw(this));
@@ -577,6 +578,8 @@ public class MainActivity extends Activity {
                 case GateLog.MORNING_DONE: what = "Morning ritual done"; break;
                 case GateLog.MORNING_SKIP: what = "Morning skipped"; break;
                 case GateLog.EMERGENCY: what = "Emergency exit used"; break;
+                case GateLog.ESCAPE: what = "Tried another exit"; break;
+                case GateLog.WRITE_FIRST: what = "Wrote first"; break;
                 default: what = k;
             }
             StringBuilder l = new StringBuilder();

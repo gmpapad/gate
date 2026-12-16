@@ -373,7 +373,7 @@ public class GateService extends AccessibilityService {
 
         long now = System.currentTimeMillis();
         Long until = openUntil.get(pkg);
-        if (until != null && until > now) {
+        if (until != null && until > now && (mode != Config.WAIT || Rules.sinkShut(this) == null)) {
             scheduleExpiry(pkg, until);
             return;
         }
@@ -391,8 +391,8 @@ public class GateService extends AccessibilityService {
                 String at = java.time.LocalTime.now().plusSeconds(lockLeft / 1000)
                         .withSecond(0).withNano(0).toString();
                 showGate(GateActivity.KIND_LOCKED, pkg, null, null,
-                        Ui.label(this, pkg) + " is shut until " + at,
-                        "You had your visit. Calls still ring through.");
+                        "Messages are shut until " + at,
+                        "You had your visit. This covers WhatsApp and Messenger together. Calls still ring through.");
                 return;
             }
             NotifWatcher.Decision d = NotifWatcher.evaluate(this, pkg);
@@ -401,8 +401,16 @@ public class GateService extends AccessibilityService {
                 GateLog.add(this, GateLog.THROUGH, Ui.label(this, pkg), d.headline, 0);
                 return;
             }
+            // Nothing new: the check found nothing, so the other exits close for a while too.
+            Rules.markEscape(this, Rules.ESCAPE_MS);
             showGate(GateActivity.KIND_PEOPLE, pkg, null, null, d.headline, d.detail);
         } else {
+            String shut = Rules.sinkShut(this);
+            if (shut != null) {
+                GateLog.add(this, GateLog.ESCAPE, Ui.label(this, pkg), null, 0);
+                showGate(GateActivity.KIND_LOCKED, pkg, null, null, Ui.label(this, pkg) + " is shut.", shut);
+                return;
+            }
             showGate(GateActivity.KIND_WAIT, pkg, null, null, null, null);
         }
     }
@@ -423,12 +431,18 @@ public class GateService extends AccessibilityService {
 
         String key = "site:" + site;
         Long until = openUntil.get(key);
-        if (until != null && until > System.currentTimeMillis()) {
+        if (until != null && until > System.currentTimeMillis() && Rules.sinkShut(this) == null) {
             scheduleExpiry(key, until);
             return;
         }
         siteCooldownUntil = SystemClock.uptimeMillis() + 2500;
         performGlobalAction(GLOBAL_ACTION_BACK);
+        String shut = Rules.sinkShut(this);
+        if (shut != null) {
+            GateLog.add(this, GateLog.ESCAPE, site, null, 0);
+            showGate(GateActivity.KIND_LOCKED, pkg, site, addr, site + " is shut.", shut);
+            return;
+        }
         showGate(GateActivity.KIND_WAIT, pkg, site, addr, null, null);
     }
 

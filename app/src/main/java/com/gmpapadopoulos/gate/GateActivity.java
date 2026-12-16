@@ -97,8 +97,15 @@ public class GateActivity extends Activity {
         if (KIND_PEOPLE.equals(kind)) {
             headline = orElse(in.getStringExtra(EXTRA_HEADLINE), "Nothing from your people.");
             detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
-            reasons = new String[]{"Write to someone", "Check something specific",
-                    "Bored or avoiding something", "Not sure"};
+            int left = Rules.writeFirstLeft(this);
+            detail = detail + (detail.isEmpty() ? "" : "\n\n") + (left > 0
+                    ? "You can still write to someone first: " + left + " visit" + (left == 1 ? "" : "s")
+                    + " of 3 minutes left today. Checking doesn't count as writing."
+                    : Rules.protectedNow(this)
+                    ? "Between 23:00 and 08:30 messages open only when someone writes or calls."
+                    : "Your three write-first visits for today are used. Messages open when someone writes or calls.");
+            reasons = left > 0 ? new String[]{"Write to someone specific", "Reply to something I remember",
+                    "Just checking", "Avoiding something"} : null;
         } else if (KIND_LOCKED.equals(kind)) {
             headline = orElse(in.getStringExtra(EXTRA_HEADLINE), label + " is shut for now.");
             detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
@@ -175,15 +182,23 @@ public class GateActivity extends Activity {
 
     private void refreshOpen() {
         if (openBtn == null) return;
-        if (KIND_LOCKED.equals(kind)) {
+        boolean timeUp = KIND_TIMEUP.equals(kind);
+        boolean people = KIND_PEOPLE.equals(kind);
+        if (KIND_LOCKED.equals(kind)
+                || (timeUp && Rules.protectedNow(this))
+                || (people && Rules.writeFirstLeft(this) == 0)) {
             openBtn.setVisibility(View.GONE);
             return;
         }
-        boolean timeUp = KIND_TIMEUP.equals(kind);
-        String verb = timeUp ? "Five more minutes" : "Open anyway";
+        String verb = timeUp ? "Five more minutes"
+                : people ? "Write to someone (" + Rules.writeFirstLeft(this) + " left today)"
+                : "Open anyway";
         if (secondsLeft > 0) {
             openBtn.setEnabled(false);
             openBtn.setText(verb + " (" + secondsLeft + ")");
+        } else if (people && "Just checking".equals(reason)) {
+            openBtn.setEnabled(false);
+            openBtn.setText("Checking doesn't open it. Messages come to you.");
         } else if (!timeUp && reason == null) {
             openBtn.setEnabled(false);
             openBtn.setText("Pick a reason above");
@@ -236,6 +251,8 @@ public class GateActivity extends Activity {
             }
         } else if (pkg != null) {
             if (KIND_PEOPLE.equals(kind)) {
+                Rules.useWriteFirst(this);
+                GateLog.add(this, GateLog.WRITE_FIRST, label, reason, 3);
                 GateService.passOnce.put(pkg, now + 8000);
             } else {
                 GateService.openUntil.put(pkg, now + minutes * 60_000L);

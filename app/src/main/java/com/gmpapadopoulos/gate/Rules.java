@@ -169,11 +169,73 @@ final class Rules {
         }
     }
 
+    /**
+     * A visit ends: that app's messages so far count as seen, and every messaging app shuts for
+     * 10 minutes together, so hopping from WhatsApp to Messenger gets no extra time. The attention
+     * sinks shut with them, so the craving can't move on to Instagram instead.
+     */
     static void markVisitEnd(Context c, String pkg, long now) {
-        st(c).edit().putLong("visitEnd_" + pkg, now)
-                .putLong("lockMark_" + pkg, android.os.SystemClock.elapsedRealtime())
-                .putInt("lockBoot_" + pkg, bootCount(c))
-                .putLong("lockWall_" + pkg, now + VISIT_LOCK_MS).apply();
+        android.content.SharedPreferences.Editor e = st(c).edit().putLong("visitEnd_" + pkg, now);
+        long mark = android.os.SystemClock.elapsedRealtime();
+        int boot = bootCount(c);
+        for (String m : Config.MESSAGING) {
+            e.putLong("lockMark_" + m, mark).putInt("lockBoot_" + m, boot)
+                    .putLong("lockWall_" + m, now + VISIT_LOCK_MS);
+        }
+        e.apply();
+        markEscape(c, VISIT_LOCK_MS);
+    }
+
+    // ---- Escape lock: when one exit closes, the others close with it.
+
+    static final long ESCAPE_MS = 10 * 60_000L;
+
+    /** Shut the attention sinks for this long, unless they're already shut for longer. */
+    static void markEscape(Context c, long ms) {
+        if (emergencyActive(c)) return;
+        if (escapeLeft(c) >= ms) return;
+        long now = System.currentTimeMillis();
+        st(c).edit().putLong("escMark", android.os.SystemClock.elapsedRealtime())
+                .putInt("escBoot", bootCount(c)).putLong("escDur", ms)
+                .putLong("escWall", now + ms).apply();
+    }
+
+    static long escapeLeft(Context c) {
+        android.content.SharedPreferences p = st(c);
+        return Timed.remaining(p.getInt("escBoot", -2) == bootCount(c), p.getLong("escMark", 0),
+                p.getLong("escDur", 0), android.os.SystemClock.elapsedRealtime(),
+                p.getLong("escWall", 0), System.currentTimeMillis());
+    }
+
+    /** Why an attention sink is shut right now, or null when its usual gate applies. */
+    static String sinkShut(Context c) {
+        if (emergencyActive(c)) return null;
+        long left = escapeLeft(c);
+        return sinkReason(left, protectedNow(c));
+    }
+
+    static String sinkReason(long escapeLeftMs, boolean protectedHours) {
+        if (protectedHours) return "Feeds and videos are shut until 08:30.";
+        if (escapeLeftMs > 0) {
+            long min = (escapeLeftMs + 59_999) / 60_000;
+            return "Messages just closed, so the other exits are shut too, for " + min + " more min.";
+        }
+        return null;
+    }
+
+    // ---- Writing first: a few deliberate visits a day without anyone having written.
+
+    static final int WRITE_FIRST_PER_DAY = 3;
+
+    static int writeFirstLeft(Context c) {
+        if (protectedNow(c)) return 0;
+        int used = today().equals(st(c).getString("wfDay", "")) ? st(c).getInt("wfUsed", 0) : 0;
+        return Math.max(0, WRITE_FIRST_PER_DAY - used);
+    }
+
+    static void useWriteFirst(Context c) {
+        int used = today().equals(st(c).getString("wfDay", "")) ? st(c).getInt("wfUsed", 0) : 0;
+        st(c).edit().putString("wfDay", today()).putInt("wfUsed", used + 1).apply();
     }
 
     /** Milliseconds this messaging app stays shut after a visit. */
@@ -224,6 +286,7 @@ final class Rules {
         e.putLong("emergencyUntil", now + EMERGENCY_MS);
         e.putLong("cooldownUntil", 0);
         for (String m : Config.MESSAGING) e.putLong("lockWall_" + m, 0).putLong("lockMark_" + m, 0);
+        e.putLong("escWall", 0).putLong("escDur", 0);
         e.putString("nightOverride", today());
         e.putString("morningDone", today());
         e.putLong("setOpenAt", now).putLong("setOpenUntil", now + SETTINGS_OPEN_MS);

@@ -26,6 +26,8 @@ final class GateLog {
     static final String MORNING_DONE = "morning_done";
     static final String MORNING_SKIP = "morning_skip";
     static final String EMERGENCY = "emergency";
+    static final String ESCAPE = "escape";
+    static final String WRITE_FIRST = "write_first";
 
     private static File file(Context c) {
         return new File(c.getFilesDir(), "log.jsonl");
