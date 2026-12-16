@@ -41,7 +41,7 @@ final class Keeper {
 
     static void repair(Context c) {
         try {
-            if (!Gray.canWrite(c) || !Rules.protectedNow(c)) return;
+            if (!Gray.canWrite(c) || !Rules.protectedNow(c) || Rules.emergencyActive(c)) return;
             ContentResolver cr = c.getContentResolver();
             ComponentName gate = new ComponentName(c, GateService.class);
             ComponentName notif = new ComponentName(c, NotifWatcher.class);

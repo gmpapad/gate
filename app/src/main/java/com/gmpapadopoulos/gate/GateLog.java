@@ -25,6 +25,7 @@ final class GateLog {
     static final String NIGHT_OVERRIDE = "night_override";
     static final String MORNING_DONE = "morning_done";
     static final String MORNING_SKIP = "morning_skip";
+    static final String EMERGENCY = "emergency";
 
     private static File file(Context c) {
         return new File(c.getFilesDir(), "log.jsonl");

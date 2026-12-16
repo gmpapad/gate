@@ -56,13 +56,20 @@ public class NotifWatcher extends NotificationListenerService {
         int count = 1;
     }
 
-    /** Package -> {time, reason} of the latest message that earns a visit. Survives WhatsApp clearing it. */
-    private static final Map<String, Object[]> earned = new ConcurrentHashMap<>();
+    /** A message earns a visit only if its chat now holds more messages than last time we looked. */
+    static boolean earns(int count, int seenBefore) {
+        return count > seenBefore;
+    }
+
+    private static String seenKey(String pkg, String title) {
+        return "seen_" + pkg + "|" + title.toLowerCase(java.util.Locale.ROOT);
+    }
 
     @Override
     public void onListenerConnected() {
         instance = this;
         Keeper.watch(this);
+        RepairReceiver.arm(this);
     }
 
     @Override
@@ -76,10 +83,17 @@ public class NotifWatcher extends NotificationListenerService {
             if (c.call) why = "Someone is calling";
             else if (!c.group && s.isPerson(c.title)) why = c.title + " wrote to you";
             else if (c.count >= s.threshold) why = (c.title.isEmpty() ? "A chat" : c.title) + " has " + c.count + " new messages";
-            if (why == null) return;
-            Object[] old = earned.get(sbn.getPackageName());
+            android.content.SharedPreferences st = Rules.st(this);
+            String key = seenKey(sbn.getPackageName(), c.title);
+            int before = st.getInt(key, 0);
+            st.edit().putInt(key, Math.max(before, c.count)).apply();
+            if (why == null || (!c.call && !earns(c.count, before))) return;
             long t = sbn.getPostTime();
-            if (old == null || (Long) old[0] < t) earned.put(sbn.getPackageName(), new Object[]{t, why});
+            long old = st.getLong("earnAt_" + sbn.getPackageName(), 0);
+            if (t > old) {
+                st.edit().putLong("earnAt_" + sbn.getPackageName(), t)
+                        .putString("earnWhy_" + sbn.getPackageName(), why).apply();
+            }
         } catch (Throwable t) {
             Diag.e(this, "note a new message", t);
         }
@@ -98,9 +112,12 @@ public class NotifWatcher extends NotificationListenerService {
 
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap, int reason) {
-        if (reason != REASON_CLICK || sbn == null) return;
+        if (sbn == null) return;
         Conv c = read(sbn);
         if (c == null) return;
+        // The chat was cleared or opened: its next message counts as new again.
+        Rules.st(this).edit().remove(seenKey(sbn.getPackageName(), c.title)).apply();
+        if (reason != REASON_CLICK) return;
         Config.Snapshot s = Config.get(this);
         if (c.call || (!c.group && s.isPerson(c.title)) || c.count >= s.threshold) {
             tappedCounting.put(sbn.getPackageName(), System.currentTimeMillis());
@@ -181,9 +198,9 @@ public class NotifWatcher extends NotificationListenerService {
 
         Config.Snapshot s = Config.get(ctx);
         long spent = Rules.visitEndedAt(ctx, pkg);
-        Object[] e = earned.get(pkg);
-        if (e != null && (Long) e[0] > spent && System.currentTimeMillis() - (Long) e[0] < 12 * 3600_000L) {
-            return Decision.allow((String) e[1]);
+        long earnedAt = Rules.st(ctx).getLong("earnAt_" + pkg, 0);
+        if (earnedAt > spent && System.currentTimeMillis() - earnedAt < 12 * 3600_000L) {
+            return Decision.allow(Rules.st(ctx).getString("earnWhy_" + pkg, "Someone wrote to you"));
         }
         Map<String, Integer> perChat = new LinkedHashMap<>();
         String person = null;

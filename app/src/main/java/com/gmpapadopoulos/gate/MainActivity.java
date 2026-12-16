@@ -458,7 +458,7 @@ public class MainActivity extends Activity {
         }
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("Pause Gate for 30 minutes?")
-                .setMessage("Apps and sites open freely until then. The night lock and the morning ritual stay on.")
+                .setMessage("Apps and sites open freely until then. WhatsApp and Messenger keep their visit rules, and the night lock and the morning ritual stay on. For a real emergency use Health and test.")
                 .setPositiveButton("Pause", (di, w) -> {
                     Config.setPauseUntil(this, System.currentTimeMillis() + 30 * 60_000L);
                     GateLog.add(this, GateLog.PAUSED, "Gate", null, 30);
@@ -576,6 +576,7 @@ public class MainActivity extends Activity {
                 case GateLog.NIGHT_OVERRIDE: what = "Night lock opened early"; break;
                 case GateLog.MORNING_DONE: what = "Morning ritual done"; break;
                 case GateLog.MORNING_SKIP: what = "Morning skipped"; break;
+                case GateLog.EMERGENCY: what = "Emergency exit used"; break;
                 default: what = k;
             }
             StringBuilder l = new StringBuilder();

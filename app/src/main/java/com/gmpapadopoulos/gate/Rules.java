@@ -134,7 +134,7 @@ final class Rules {
 
     /** Which rule, if any, stands in front of this app right now. */
     static String blockFor(Context c, String pkg) {
-        if (pkg == null) return null;
+        if (pkg == null || emergencyActive(c)) return null;
         return pick(nightActive(c), cooldownActive(c), morningActive(c),
                 nightSafe(c, pkg), daySafe(c, pkg));
     }
@@ -161,17 +161,78 @@ final class Rules {
         return grayWindow() || nightWindow() || cooldownActive(c);
     }
 
+    static int bootCount(Context c) {
+        try {
+            return android.provider.Settings.Global.getInt(c.getContentResolver(), "boot_count", -1);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     static void markVisitEnd(Context c, String pkg, long now) {
         st(c).edit().putLong("visitEnd_" + pkg, now)
-                .putLong("visitLock_" + pkg, now + VISIT_LOCK_MS).apply();
+                .putLong("lockMark_" + pkg, android.os.SystemClock.elapsedRealtime())
+                .putInt("lockBoot_" + pkg, bootCount(c))
+                .putLong("lockWall_" + pkg, now + VISIT_LOCK_MS).apply();
+    }
+
+    /** Milliseconds this messaging app stays shut after a visit. */
+    static long visitLockLeft(Context c, String pkg) {
+        android.content.SharedPreferences p = st(c);
+        return Timed.remaining(p.getInt("lockBoot_" + pkg, -2) == bootCount(c),
+                p.getLong("lockMark_" + pkg, 0), VISIT_LOCK_MS,
+                android.os.SystemClock.elapsedRealtime(),
+                p.getLong("lockWall_" + pkg, 0), System.currentTimeMillis());
+    }
+
+    // The visit in progress is saved, so a restart of Gate can't make it vanish.
+    static void saveVisit(Context c, String pkg, long leftMs) {
+        long now = System.currentTimeMillis();
+        st(c).edit().putString("visitPkg", pkg)
+                .putLong("visitMark", android.os.SystemClock.elapsedRealtime())
+                .putInt("visitBoot", bootCount(c))
+                .putLong("visitWall", now + leftMs)
+                .putLong("visitDur", leftMs).apply();
+    }
+
+    static void clearVisit(Context c) {
+        st(c).edit().remove("visitPkg").apply();
+    }
+
+    /** {package, millisecondsLeft} of a visit saved before a restart, or null. */
+    static Object[] restoreVisit(Context c) {
+        android.content.SharedPreferences p = st(c);
+        String pkg = p.getString("visitPkg", null);
+        if (pkg == null) return null;
+        long left = Timed.remaining(p.getInt("visitBoot", -2) == bootCount(c),
+                p.getLong("visitMark", 0), p.getLong("visitDur", 0),
+                android.os.SystemClock.elapsedRealtime(),
+                p.getLong("visitWall", 0), System.currentTimeMillis());
+        return new Object[]{pkg, left};
+    }
+
+    // Emergency exit: Gate's rules are off until this time. Always logged.
+    static boolean emergencyActive(Context c) {
+        return System.currentTimeMillis() < st(c).getLong("emergencyUntil", 0);
+    }
+
+    static final long EMERGENCY_MS = 30 * 60_000L;
+
+    static void startEmergency(Context c) {
+        long now = System.currentTimeMillis();
+        android.content.SharedPreferences.Editor e = st(c).edit();
+        e.putLong("emergencyUntil", now + EMERGENCY_MS);
+        e.putLong("cooldownUntil", 0);
+        for (String m : Config.MESSAGING) e.putLong("lockWall_" + m, 0).putLong("lockMark_" + m, 0);
+        e.putString("nightOverride", today());
+        e.putString("morningDone", today());
+        e.putLong("setOpenAt", now).putLong("setOpenUntil", now + SETTINGS_OPEN_MS);
+        e.apply();
+        GateLog.add(c, GateLog.EMERGENCY, "Emergency exit", null, 30);
     }
 
     static long visitEndedAt(Context c, String pkg) {
         return st(c).getLong("visitEnd_" + pkg, 0);
-    }
-
-    static long visitLockedUntil(Context c, String pkg) {
-        return st(c).getLong("visitLock_" + pkg, 0);
     }
 
     /** True while Gate's own settings are closed: protected hours, and no unlock in progress. */

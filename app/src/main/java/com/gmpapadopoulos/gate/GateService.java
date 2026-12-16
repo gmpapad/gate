@@ -47,14 +47,14 @@ public class GateService extends AccessibilityService {
     private String fgPkg;
     /** The messaging app you're in on a sealed visit, and when the visit ends. */
     private String visitPkg;
-    private long visitEnd;
+    private long visitElapsedEnd;
     private android.view.WindowManager wm;
     private android.widget.TextView overlay;
     private final Runnable visitTick = new Runnable() {
         @Override
         public void run() {
             if (visitPkg == null) return;
-            long left = visitEnd - System.currentTimeMillis();
+            long left = visitLeft();
             if (left <= 0) {
                 endVisit(true);
                 return;
@@ -84,10 +84,49 @@ public class GateService extends AccessibilityService {
         }
     };
 
+    private long visitLeft() {
+        return visitPkg == null ? 0 : visitElapsedEnd - SystemClock.elapsedRealtime();
+    }
+
+    /** A visit saved before a restart carries on with what is left of it, or ends at once. */
+    private void restoreVisit() {
+        Object[] v = Rules.restoreVisit(this);
+        if (v == null) return;
+        String pkg = (String) v[0];
+        long left = (Long) v[1];
+        if (left > 0) {
+            visitPkg = pkg;
+            visitElapsedEnd = SystemClock.elapsedRealtime() + left;
+            showOverlay();
+            handler.removeCallbacks(visitTick);
+            handler.post(visitTick);
+            Diag.log(this, "Visit restored: " + pkg + ", " + (left / 1000) + " s left");
+            return;
+        }
+        Rules.clearVisit(this);
+        Rules.markVisitEnd(this, pkg, System.currentTimeMillis());
+        Diag.log(this, "Visit had run out while Gate was off: " + pkg);
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName())) {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            }
+        } catch (Throwable t) {
+            Diag.e(this, "close an expired visit", t);
+        }
+    }
+
     @Override
     protected void onServiceConnected() {
         instance = this;
+        long lastAlive = Rules.st(this).getLong("aliveA11y", 0);
+        long nowWall = System.currentTimeMillis();
+        if (lastAlive > 0 && nowWall - lastAlive > 90_000) {
+            Diag.log(this, "Gate service was off for about " + ((nowWall - lastAlive) / 60_000) + " min");
+        }
         Diag.log(this, "Gate service connected");
+        restoreVisit();
+        RepairReceiver.arm(this);
         calmMark = Rules.st(this).getLong("calmMark", 0);
         if (calmMark > 0) flushCalm(false); // the service restarted in the middle of a Calm stretch
         try {
@@ -108,9 +147,10 @@ public class GateService extends AccessibilityService {
 
     /** Every 10 seconds: keep grayscale in line, and catch a rule that starts while you're in an app. */
     private void tick() {
+        Rules.st(this).edit().putLong("aliveA11y", System.currentTimeMillis()).apply();
         enforceGray();
         Keeper.repair(this);
-        if (visitPkg != null && System.currentTimeMillis() >= visitEnd) endVisit(true);
+        if (visitPkg != null && visitLeft() <= 0) endVisit(true);
         if (calmMark > 0 && isCalm(fgPkg)) flushCalm(true);
         String pkg = fgPkg;
         if (pkg == null || pkg.equals(getPackageName())) return;
@@ -119,7 +159,7 @@ public class GateService extends AccessibilityService {
     }
 
     private void enforceGray() {
-        Gray.apply(this, Config.get(this).grayOn && Rules.grayWindow());
+        Gray.apply(this, Config.get(this).grayOn && Rules.grayWindow() && !Rules.emergencyActive(this));
     }
 
     void enforceGrayNow() {
@@ -130,7 +170,8 @@ public class GateService extends AccessibilityService {
     private void startVisit(String pkg) {
         if (visitPkg != null) endVisit(false);
         visitPkg = pkg;
-        visitEnd = System.currentTimeMillis() + Rules.VISIT_MS;
+        visitElapsedEnd = SystemClock.elapsedRealtime() + Rules.VISIT_MS;
+        Rules.saveVisit(this, pkg, Rules.VISIT_MS);
         showOverlay();
         handler.removeCallbacks(visitTick);
         handler.post(visitTick);
@@ -141,6 +182,7 @@ public class GateService extends AccessibilityService {
         String pkg = visitPkg;
         if (pkg == null) return;
         visitPkg = null;
+        Rules.clearVisit(this);
         handler.removeCallbacks(visitTick);
         removeOverlay();
         Rules.markVisitEnd(this, pkg, System.currentTimeMillis());
@@ -304,6 +346,7 @@ public class GateService extends AccessibilityService {
         boolean mine = pkg.equals(getPackageName());
         if (visitPkg != null && !pkg.equals(visitPkg)) endVisit(false); // leaving ends the visit for good
         if (mine) return;
+        if (Rules.emergencyActive(this)) return;
 
         // Calls always ring through, in every mode, at every hour.
         if (Config.MESSAGING.contains(pkg)) {
@@ -324,7 +367,9 @@ public class GateService extends AccessibilityService {
         if (Config.NEVER_GATE.contains(pkg)) return;
 
         int mode = s.mode(pkg);
-        if (mode == Config.OFF || mode == Config.ALWAYS || s.paused()) return;
+        if (mode == Config.OFF || mode == Config.ALWAYS) return;
+        // The 30-minute pause never opens messaging apps. Only the emergency exit does.
+        if (s.paused() && mode != Config.PEOPLE) return;
 
         long now = System.currentTimeMillis();
         Long until = openUntil.get(pkg);
@@ -337,15 +382,14 @@ public class GateService extends AccessibilityService {
             if (mode == Config.PEOPLE) startVisit(pkg);
             return;
         }
-        if (mode == Config.PEOPLE && pkg.equals(visitPkg) && now < visitEnd) return;
+        if (mode == Config.PEOPLE && pkg.equals(visitPkg) && visitLeft() > 0) return;
 
         if (mode == Config.PEOPLE) {
             if (s.travel) return;
-            long lock = Rules.visitLockedUntil(this, pkg);
-            if (lock > now) {
-                String at = java.time.LocalTime.ofSecondOfDay(
-                        java.time.LocalTime.now().toSecondOfDay()
-                                + (lock - now) / 1000).withSecond(0).withNano(0).toString();
+            long lockLeft = Rules.visitLockLeft(this, pkg);
+            if (lockLeft > 0) {
+                String at = java.time.LocalTime.now().plusSeconds(lockLeft / 1000)
+                        .withSecond(0).withNano(0).toString();
                 showGate(GateActivity.KIND_LOCKED, pkg, null, null,
                         Ui.label(this, pkg) + " is shut until " + at,
                         "You had your visit. Calls still ring through.");

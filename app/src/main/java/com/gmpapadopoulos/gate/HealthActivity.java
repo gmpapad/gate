@@ -110,7 +110,83 @@ public class HealthActivity extends Activity {
         });
         col.addView(restore);
 
+        col.addView(Ui.header(this, "Emergency exit"));
+        col.addView(Ui.text(this,
+                "For something that really can't wait, like a call you need or a setup that broke. "
+                        + "It waits 60 seconds, asks you to type a word, then switches Gate's rules off for "
+                        + "30 minutes. It is written in the log. Nothing else happens, no lecture.",
+                14, false, true));
+        exitBtn = Ui.secondary(this, "Start the emergency exit");
+        exitBtn.setOnClickListener(v -> startExit());
+        col.addView(exitBtn);
+        exitWord = Ui.field(this, "Type: emergency", false, false);
+        exitWord.setSingleLine(true);
+        exitWord.setVisibility(android.view.View.GONE);
+        exitWord.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable e) { refreshExit(); }
+        });
+        col.addView(exitWord);
+        exitGo = Ui.primary(this, "Switch Gate off for 30 minutes");
+        exitGo.setVisibility(android.view.View.GONE);
+        exitGo.setEnabled(false);
+        exitGo.setOnClickListener(v -> {
+            Rules.startEmergency(this);
+            Gray.apply(this, false);
+            Toast.makeText(this, "Gate is off for 30 minutes", Toast.LENGTH_LONG).show();
+            exitSecs = -1;
+            exitWord.setText("");
+            exitWord.setVisibility(android.view.View.GONE);
+            exitGo.setVisibility(android.view.View.GONE);
+            exitBtn.setEnabled(true);
+            exitBtn.setText("Start the emergency exit");
+            refreshAll();
+        });
+        col.addView(exitGo);
+
         setContentView(Ui.screen(this, col));
+    }
+
+    private Button exitBtn;
+    private Button exitGo;
+    private EditText exitWord;
+    private int exitSecs = -1;
+    private final android.os.Handler exitHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private void startExit() {
+        if (exitSecs >= 0) return;
+        exitSecs = 60;
+        exitBtn.setEnabled(false);
+        exitHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (exitSecs < 0) return;
+                if (exitSecs > 0) {
+                    exitBtn.setText("Wait " + exitSecs + " seconds");
+                    exitSecs--;
+                    exitHandler.postDelayed(this, 1000);
+                } else {
+                    exitBtn.setText("Now type the word below");
+                    exitWord.setVisibility(android.view.View.VISIBLE);
+                    exitGo.setVisibility(android.view.View.VISIBLE);
+                    exitSecs = 0;
+                    refreshExit();
+                }
+            }
+        });
+    }
+
+    private void refreshExit() {
+        if (exitGo == null) return;
+        exitGo.setEnabled(exitSecs == 0
+                && exitWord.getText().toString().trim().equalsIgnoreCase("emergency"));
+    }
+
+    @Override
+    protected void onDestroy() {
+        exitHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     @Override
@@ -159,6 +235,10 @@ public class HealthActivity extends Activity {
         sb.append(line(Gray.canWrite(this) ? "OK" : "OFF", "Grey screen permission"
                 + (Gray.canWrite(this) ? "" : " (needs the adb command once)")));
         sb.append(line(Gray.ours(this) ? "ON" : "off", "Grey screen switched on by Gate right now"));
+        sb.append(line(Rules.emergencyActive(this) ? "ON" : "off", "Emergency exit (Gate's rules paused)"));
+        sb.append(line(Gray.canWrite(this) ? "OK" : "OFF",
+                "Self-repair: best effort. It works only with the adb permission, in the protected hours, "
+                        + "and while Android lets Gate's wake-up alarm run. A force stop cancels it."));
         sb.append(line(OsDay.allowed(this) ? "OK" : "OFF", "Calendar access (Michalis OS on the home screen)"));
         boolean admin = false;
         try {
