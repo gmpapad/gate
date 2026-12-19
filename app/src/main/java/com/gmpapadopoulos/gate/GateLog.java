@@ -27,6 +27,8 @@ final class GateLog {
     static final String MORNING_SKIP = "morning_skip";
     static final String EMERGENCY = "emergency";
     static final String ESCAPE = "escape";
+    static final String FOCUS = "focus";
+    static final String RECENTS = "recents";
     static final String WRITE_FIRST = "write_first";
 
     private static File file(Context c) {

@@ -149,6 +149,7 @@ public class GateService extends AccessibilityService {
     private void tick() {
         Rules.st(this).edit().putLong("aliveA11y", System.currentTimeMillis()).apply();
         enforceGray();
+        Quiet.apply(this, Quiet.wanted(this));
         Keeper.repair(this);
         if (visitPkg != null && visitLeft() <= 0) endVisit(true);
         if (calmMark > 0 && isCalm(fgPkg)) flushCalm(true);
@@ -293,6 +294,7 @@ public class GateService extends AccessibilityService {
         Diag.log(this, "Gate service stopped");
         flushCalm(false);
         removeOverlay();
+        Quiet.apply(this, false);
         Gray.apply(this, false); // never leave the screen grey when Gate isn't running
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
@@ -305,6 +307,11 @@ public class GateService extends AccessibilityService {
         String pkg = ev.getPackageName().toString();
         int type = ev.getEventType();
 
+        if (RECENTS_HOSTS.contains(pkg) && isRecents(ev)) {
+            closeRecents();
+            return;
+        }
+
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 && !Config.PASS_THROUGH.contains(pkg)
                 && isActivity(pkg, ev.getClassName())) {
@@ -316,6 +323,45 @@ public class GateService extends AccessibilityService {
             if (SystemClock.uptimeMillis() - browserCheckedAt > 500) checkBrowserNow();
             else handler.postDelayed(browserRecheck, 600);
         }
+    }
+
+    /** Apps that draw the recent-apps view on a Pixel and on stock Android. */
+    private static final Set<String> RECENTS_HOSTS = new HashSet<>(java.util.Arrays.asList(
+            "com.google.android.apps.nexuslauncher", "com.android.launcher3", "com.android.systemui"));
+    private long recentsCheckedAt;
+    private long recentsClosedAt;
+
+    /**
+     * The recent-apps view shows a live picture of every app, WhatsApp chats included, and lets you
+     * jump straight back in. Gate closes it as soon as it appears. App switching goes through Home.
+     */
+    private boolean isRecents(AccessibilityEvent ev) {
+        CharSequence cls = ev.getClassName();
+        if (cls != null && cls.toString().contains("RecentsActivity")) return true;
+        long t = SystemClock.uptimeMillis();
+        if (t - recentsCheckedAt < 250) return false;
+        recentsCheckedAt = t;
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null || root.getPackageName() == null
+                    || !RECENTS_HOSTS.contains(root.getPackageName().toString())) return false;
+            String p = root.getPackageName().toString();
+            for (String id : new String[]{"clear_all", "action_screenshot", "overview_actions_view"}) {
+                if (!root.findAccessibilityNodeInfosByViewId(p + ":id/" + id).isEmpty()) return true;
+            }
+            return !root.findAccessibilityNodeInfosByText("Clear all").isEmpty();
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    private void closeRecents() {
+        if (Rules.emergencyActive(this)) return;
+        long t = SystemClock.uptimeMillis();
+        if (t - recentsClosedAt < 700) return;
+        recentsClosedAt = t;
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        GateLog.add(this, GateLog.RECENTS, "Recent apps", null, 0);
     }
 
     private boolean isActivity(String pkg, CharSequence cls) {

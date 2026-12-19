@@ -579,6 +579,7 @@ public class MainActivity extends Activity {
                 case GateLog.MORNING_SKIP: what = "Morning skipped"; break;
                 case GateLog.EMERGENCY: what = "Emergency exit used"; break;
                 case GateLog.ESCAPE: what = "Tried another exit"; break;
+                case GateLog.FOCUS: what = "Study focus started"; break;
                 case GateLog.WRITE_FIRST: what = "Wrote first"; break;
                 default: what = k;
             }

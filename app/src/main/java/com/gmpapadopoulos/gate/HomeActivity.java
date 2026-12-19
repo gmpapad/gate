@@ -186,6 +186,27 @@ public class HomeActivity extends Activity {
                         13, false, true));
             }
         }
+        long foc = Rules.focusLeft(this);
+        if (foc > 0) {
+            todayBox.addView(Ui.text(this, "Study focus: " + ((foc + 59_999) / 60_000)
+                    + " min left. Feeds shut, messages only when someone writes or calls.", 15, true, false),
+                    Ui.lp(this, 8));
+        } else {
+            Button focus = Ui.primary(this, "Start study focus (50 min)");
+            focus.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("50 minutes of focus?")
+                    .setMessage("Instagram, YouTube and your other gated apps and sites shut. WhatsApp and "
+                            + "Messenger open only if someone writes or calls. Do Not Disturb lets starred "
+                            + "contacts, priority chats and repeat callers through. It can't be ended early, "
+                            + "except with the emergency exit.")
+                    .setPositiveButton("Start", (d, w) -> {
+                        Rules.startFocus(this);
+                        Quiet.apply(this, true);
+                        refreshToday();
+                    })
+                    .setNegativeButton("Not now", null).show());
+            todayBox.addView(focus, Ui.lp(this, 8));
+        }
         if (!Config.osUrl(this).isEmpty()) {
             Button openOs = Ui.secondary(this, "Open Michalis OS");
             openOs.setOnClickListener(v -> Chats.openOs(this));

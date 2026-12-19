@@ -47,6 +47,23 @@ public class HealthActivity extends Activity {
         Button a11y = Ui.secondary(this, "Accessibility settings");
         a11y.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         col.addView(a11y);
+        Button dnd = Ui.secondary(this, "Allow Do Not Disturb access");
+        dnd.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)));
+        col.addView(dnd);
+        Button testGrey = Ui.secondary(this, "Test grey for 10 seconds");
+        testGrey.setOnClickListener(v -> {
+            if (!Gray.canWrite(this)) {
+                Toast.makeText(this, "No grey permission. Run the adb command once.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Gray.apply(this, true);
+            refreshAll();
+            exitHandler.postDelayed(() -> {
+                if (!(Config.get(this).grayOn && Rules.grayWindow())) Gray.apply(this, false);
+                refreshAll();
+            }, 10_000);
+        });
+        col.addView(testGrey);
         Button notif = Ui.secondary(this, "Notification access settings");
         notif.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         col.addView(notif);
@@ -235,6 +252,12 @@ public class HealthActivity extends Activity {
         sb.append(line(Gray.canWrite(this) ? "OK" : "OFF", "Grey screen permission"
                 + (Gray.canWrite(this) ? "" : " (needs the adb command once)")));
         sb.append(line(Gray.ours(this) ? "ON" : "off", "Grey screen switched on by Gate right now"));
+        sb.append("     Grey setting now: filter=" + Settings.Secure.getInt(getContentResolver(),
+                "accessibility_display_daltonizer_enabled", -1) + ", mode=" + Settings.Secure.getInt(
+                getContentResolver(), "accessibility_display_daltonizer", -1)
+                + " (grey is filter=1, mode=0). Grey switch in settings: "
+                + (Config.get(this).grayOn ? "on" : "OFF") + "\n");
+        sb.append(line(Quiet.allowed(this) ? "OK" : "OFF", "Do Not Disturb access (night and focus quiet)"));
         sb.append(line(Rules.emergencyActive(this) ? "ON" : "off", "Emergency exit (Gate's rules paused)"));
         sb.append(line(Gray.canWrite(this) ? "OK" : "OFF",
                 "Self-repair: best effort. It works only with the adb permission, in the protected hours, "

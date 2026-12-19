@@ -157,6 +157,37 @@ final class Rules {
     static final long SETTINGS_OPEN_MS = 5 * 60_000L;
 
     /** Late evening, night, morning ritual hours, or a break: Gate guards itself. */
+    // ---- Study focus: feeds and videos shut, messages only when someone writes or calls, quiet on.
+
+    static final long FOCUS_MS = 50 * 60_000L;
+
+    static void startFocus(Context c) {
+        long now = System.currentTimeMillis();
+        st(c).edit().putLong("focMark", android.os.SystemClock.elapsedRealtime())
+                .putInt("focBoot", bootCount(c)).putLong("focWall", now + FOCUS_MS).apply();
+        markEscape(c, FOCUS_MS);
+        GateLog.add(c, GateLog.FOCUS, "Study focus", null, 50);
+    }
+
+    static long focusLeft(Context c) {
+        if (emergencyActive(c)) return 0;
+        android.content.SharedPreferences p = st(c);
+        if (p.getLong("focWall", 0) == 0) return 0;
+        return Timed.remaining(p.getInt("focBoot", -2) == bootCount(c), p.getLong("focMark", 0),
+                FOCUS_MS, android.os.SystemClock.elapsedRealtime(),
+                p.getLong("focWall", 0), System.currentTimeMillis());
+    }
+
+    /** Quiet from 23:00 to 07:00. */
+    static boolean nightQuietAt(int minuteOfDay) {
+        return minuteOfDay >= 23 * 60 || minuteOfDay < 7 * 60;
+    }
+
+    static int minuteOfDay() {
+        java.time.LocalTime t = java.time.LocalTime.now();
+        return t.getHour() * 60 + t.getMinute();
+    }
+
     static boolean protectedNow(Context c) {
         return grayWindow() || nightWindow() || cooldownActive(c);
     }
@@ -228,7 +259,7 @@ final class Rules {
     static final int WRITE_FIRST_PER_DAY = 3;
 
     static int writeFirstLeft(Context c) {
-        if (protectedNow(c)) return 0;
+        if (protectedNow(c) || focusLeft(c) > 0) return 0;
         int used = today().equals(st(c).getString("wfDay", "")) ? st(c).getInt("wfUsed", 0) : 0;
         return Math.max(0, WRITE_FIRST_PER_DAY - used);
     }
@@ -286,7 +317,7 @@ final class Rules {
         e.putLong("emergencyUntil", now + EMERGENCY_MS);
         e.putLong("cooldownUntil", 0);
         for (String m : Config.MESSAGING) e.putLong("lockWall_" + m, 0).putLong("lockMark_" + m, 0);
-        e.putLong("escWall", 0).putLong("escDur", 0);
+        e.putLong("escWall", 0).putLong("escDur", 0).putLong("focWall", 0);
         e.putString("nightOverride", today());
         e.putString("morningDone", today());
         e.putLong("setOpenAt", now).putLong("setOpenUntil", now + SETTINGS_OPEN_MS);
