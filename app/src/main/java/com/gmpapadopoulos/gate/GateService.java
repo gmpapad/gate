@@ -267,16 +267,16 @@ public class GateService extends AccessibilityService {
         opens.addLast(new Object[]{pkg, now});
         Iterator<Object[]> it = opens.iterator();
         while (it.hasNext()) {
-            if (now - (Long) it.next()[1] > 90_000) it.remove();
+            if (now - (Long) it.next()[1] > 180_000) it.remove();
         }
         int same = 0;
         Set<String> distinct = new HashSet<>();
         for (Object[] o : opens) {
             distinct.add((String) o[0]);
-            if (pkg.equals(o[0]) && now - (Long) o[1] <= 60_000) same++;
+            if (pkg.equals(o[0]) && now - (Long) o[1] <= 180_000) same++;
         }
         boolean watched = s.mode(pkg) == Config.WAIT || s.mode(pkg) == Config.PEOPLE || Browsers.isBrowser(pkg);
-        if ((watched && same >= 3) || distinct.size() >= 4) {
+        if ((watched && same >= 10) || distinct.size() >= 10) {
             opens.clear();
             return true;
         }
