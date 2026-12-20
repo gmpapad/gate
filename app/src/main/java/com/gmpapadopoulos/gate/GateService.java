@@ -432,24 +432,16 @@ public class GateService extends AccessibilityService {
 
         if (mode == Config.PEOPLE) {
             if (s.travel) return;
-            long lockLeft = Rules.visitLockLeft(this, pkg);
-            if (lockLeft > 0) {
-                String at = java.time.LocalTime.now().plusSeconds(lockLeft / 1000)
-                        .withSecond(0).withNano(0).toString();
-                showGate(GateActivity.KIND_LOCKED, pkg, null, null,
-                        "Messages are shut until " + at,
-                        "You had your visit. This covers WhatsApp and Messenger together. Calls still ring through.");
-                return;
-            }
-            NotifWatcher.Decision d = NotifWatcher.evaluate(this, pkg);
-            if (d.allow) {
-                startVisit(pkg);
-                GateLog.add(this, GateLog.THROUGH, Ui.label(this, pkg), d.headline, 0);
-                return;
-            }
-            // Nothing new: the check found nothing, so the other exits close for a while too.
-            Rules.markEscape(this, Rules.ESCAPE_MS);
-            showGate(GateActivity.KIND_PEOPLE, pkg, null, null, d.headline, d.detail);
+            if (NotifWatcher.callActive(pkg)) return; // calls always get through
+            long left = Rules.messagingLockLeft(this, pkg);
+            if (left <= 0 && Rules.countMessagingOpen(this, pkg)) return; // opened freely
+            if (left <= 0) left = Rules.MSG_LOCK_MS;
+            String at = java.time.LocalTime.now().plusSeconds(left / 1000).withSecond(0).withNano(0).toString();
+            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, 20);
+            showGate(GateActivity.KIND_LOCKED, pkg, null, null,
+                    Ui.label(this, pkg) + " is shut until " + at,
+                    "That was more than 3 opens in 10 minutes. Feeds and videos are shut too until then. "
+                            + "Calls still ring through.");
         } else {
             String shut = Rules.sinkShut(this);
             if (shut != null) {

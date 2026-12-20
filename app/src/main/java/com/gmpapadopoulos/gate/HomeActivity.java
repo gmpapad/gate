@@ -97,7 +97,7 @@ public class HomeActivity extends Activity {
         // People
         col.addView(Ui.header(this, "People"));
         vipRow = new LinearLayout(this);
-        vipRow.setOrientation(LinearLayout.VERTICAL);
+        vipRow.setOrientation(LinearLayout.HORIZONTAL);
         col.addView(vipRow);
 
         // Apps
@@ -215,8 +215,25 @@ public class HomeActivity extends Activity {
     }
 
     private void refreshVips() {
-        // Chat shortcuts are gone: they skipped the gate. Chats open through WhatsApp itself.
+        // Chat shortcuts are gone: they skipped the gate. This row holds the basics instead.
         vipRow.removeAllViews();
+        for (String[] q : Config.QUICK) {
+            String pkg = null;
+            for (int i = 1; i < q.length && pkg == null; i++) if (Ui.installed(this, q[i])) pkg = q[i];
+            if (pkg == null) continue;
+            final String target = pkg;
+            Button b = Ui.secondary(this, q[0]);
+            b.setOnClickListener(v -> {
+                Intent li = getPackageManager().getLaunchIntentForPackage(target);
+                if (li != null) {
+                    try {
+                        startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
+            vipRow.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
     }
 
     private void openChat(String digits) {

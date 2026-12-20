@@ -169,7 +169,20 @@ final class Notes {
         if (!fresh.isEmpty()) {
             b.setPositiveButton("Send to my Google Doc", (d, w) -> send(a, fresh, onChange));
         }
-        if (!every.isEmpty()) {
+        if (!fresh.isEmpty() && Ui.installed(a, "com.google.android.keep")) {
+            b.setNeutralButton("Save to Keep", (d, w) -> {
+                try {
+                    a.startActivity(new android.content.Intent(android.content.Intent.ACTION_SEND)
+                            .setType("text/plain").setPackage("com.google.android.keep")
+                            .putExtra(android.content.Intent.EXTRA_TITLE, "Gate notes")
+                            .putExtra(android.content.Intent.EXTRA_TEXT, format(fresh)));
+                    Rules.st(a).edit().putLong(PREF_SENT, fresh.get(fresh.size() - 1).t).apply();
+                    if (onChange != null) onChange.run();
+                } catch (Throwable t) {
+                    Toast.makeText(a, "Keep didn't open", Toast.LENGTH_SHORT).show();
+                }
+            });
+        } else if (!every.isEmpty()) {
             b.setNeutralButton("Copy everything", (d, w) -> {
                 copy(a, format(every));
                 Toast.makeText(a, "Copied all " + every.size() + " notes", Toast.LENGTH_SHORT).show();

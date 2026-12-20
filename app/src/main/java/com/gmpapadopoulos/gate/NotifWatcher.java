@@ -56,6 +56,20 @@ public class NotifWatcher extends NotificationListenerService {
         int count = 1;
     }
 
+    static boolean callActive(String pkg) {
+        NotifWatcher w = instance;
+        if (w == null) return false;
+        try {
+            for (StatusBarNotification sbn : w.getActiveNotifications()) {
+                if (!pkg.equals(sbn.getPackageName())) continue;
+                Conv c = read(sbn);
+                if (c != null && c.call) return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     /** A message earns a visit only if its chat now holds more messages than last time we looked. */
     static boolean earns(int count, int seenBefore) {
         return count > seenBefore;

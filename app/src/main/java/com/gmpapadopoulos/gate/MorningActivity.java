@@ -98,16 +98,21 @@ public class MorningActivity extends Activity {
         // 2. Calm, or a plain timer when Calm isn't installed
         calmPkg = Rules.calmPkg(this);
         if (calmPkg != null) {
-            col.addView(Ui.header(this, "2. Seven minutes in Calm"));
+            col.addView(Ui.header(this, "2. Seven minutes of meditation"));
             col.addView(Ui.text(this,
-                    "Open Calm and meditate. Gate counts the time you spend in it. Come back here when "
+                    "Open " + Ui.label(this, calmPkg) + " and meditate. Gate counts the time you spend in it. Come back here when "
                             + "the clock is full.", 14, false, true));
             timer = Ui.text(this, "00:00 / 07:00", 36, true, false);
             col.addView(timer);
-            startBtn = Ui.secondary(this, "Open Calm");
+            startBtn = Ui.secondary(this, "Open " + Ui.label(this, calmPkg));
             startBtn.setOnClickListener(v -> {
                 Intent li = getPackageManager().getLaunchIntentForPackage(calmPkg);
-                if (li != null) safeStart(li);
+                if (li == null) {
+                    android.widget.Toast.makeText(this, "Couldn't open it. Use the timer here instead.",
+                            android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                safeStart(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
             });
         } else {
             col.addView(Ui.header(this, "2. Sit still for seven minutes"));
@@ -224,7 +229,7 @@ public class MorningActivity extends Activity {
             startBtn.setText("Done");
             startBtn.setEnabled(false);
         } else if (calmPkg != null) {
-            startBtn.setText("Open Calm");
+            startBtn.setText("Open " + Ui.label(this, calmPkg));
             startBtn.setEnabled(true);
         } else if (medStart() > 0) {
             startBtn.setText("Start over");

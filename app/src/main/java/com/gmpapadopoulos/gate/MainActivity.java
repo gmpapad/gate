@@ -126,9 +126,9 @@ public class MainActivity extends Activity {
                         + "Messenger open when one of them has written. Calls always ring through.",
                 14, false, true));
         col.addView(Ui.text(this,
-                "Each visit lasts 3 minutes, then WhatsApp and Messenger shut together for 10 minutes, and "
-                        + "Instagram, YouTube and your other gated apps and sites shut with them. You can write "
-                        + "first 3 times a day (not 23:00 to 08:30). Calls always ring through.",
+                "WhatsApp and Messenger open freely, up to 3 times in 10 minutes each. The 4th open shuts "
+                        + "that app for 20 minutes, and Instagram, YouTube and your other gated apps and sites "
+                        + "shut with it. Calls always ring through.",
                 14, false, true), Ui.lp(this, 6));
         people = Ui.field(this, "Maria, 30 69 1234 5678\nMom", true, false);
         people.setText(Config.peopleCombinedRaw(this));

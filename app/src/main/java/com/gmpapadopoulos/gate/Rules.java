@@ -26,7 +26,7 @@ final class Rules {
     static final int MORNING_WORDS = 200;
     static final int MEDITATION_MS = 7 * 60_000;
     /** Calm and Calm Health. Time spent in either one counts toward the morning ritual. */
-    static final String[] CALM_PKGS = {"com.calm.android", "com.calm.evexia"};
+    static final String[] CALM_PKGS = {"com.calm.android", "com.calm.evexia", "com.getsomeheadspace.android"};
     static final int COOLDOWN_MIN = 3;
 
     static SharedPreferences st(Context c) {
@@ -217,6 +217,69 @@ final class Rules {
         markEscape(c, VISIT_LOCK_MS);
     }
 
+    // ---- Messaging: open freely, but a 4th open within 10 minutes shuts that app for 20.
+
+    static final int MSG_OPENS = 3;
+    static final long MSG_WINDOW_MS = 10 * 60_000L;
+    static final long MSG_LOCK_MS = 20 * 60_000L;
+
+    /** Opens of this app in the last 10 minutes, kept across restarts. Monotonic clock within a boot. */
+    static int recentOpens(String saved, long now) {
+        int n = 0;
+        if (saved == null || saved.isEmpty()) return 0;
+        for (String part : saved.split(",")) {
+            try {
+                long t = Long.parseLong(part);
+                if (now - t >= 0 && now - t < MSG_WINDOW_MS) n++;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return n;
+    }
+
+    static String addOpen(String saved, long now) {
+        StringBuilder b = new StringBuilder();
+        if (saved != null && !saved.isEmpty()) {
+            for (String part : saved.split(",")) {
+                try {
+                    long t = Long.parseLong(part);
+                    if (now - t >= 0 && now - t < MSG_WINDOW_MS) b.append(t).append(',');
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return b.append(now).toString();
+    }
+
+    /** Counts this open. Returns true if it is allowed, false if it was one too many. */
+    static boolean countMessagingOpen(Context c, String pkg) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        android.content.SharedPreferences p = st(c);
+        String saved = p.getInt("opensBoot", -2) == bootCount(c) ? p.getString("opens_" + pkg, "") : "";
+        if (recentOpens(saved, now) >= MSG_OPENS) {
+            lockMessaging(c, pkg);
+            return false;
+        }
+        p.edit().putInt("opensBoot", bootCount(c)).putString("opens_" + pkg, addOpen(saved, now)).apply();
+        return true;
+    }
+
+    static void lockMessaging(Context c, String pkg) {
+        long now = System.currentTimeMillis();
+        st(c).edit().putLong("mlMark_" + pkg, android.os.SystemClock.elapsedRealtime())
+                .putInt("mlBoot_" + pkg, bootCount(c)).putLong("mlWall_" + pkg, now + MSG_LOCK_MS)
+                .putString("opens_" + pkg, "").apply();
+        markEscape(c, MSG_LOCK_MS);
+    }
+
+    static long messagingLockLeft(Context c, String pkg) {
+        android.content.SharedPreferences p = st(c);
+        if (p.getLong("mlWall_" + pkg, 0) == 0) return 0;
+        return Timed.remaining(p.getInt("mlBoot_" + pkg, -2) == bootCount(c), p.getLong("mlMark_" + pkg, 0),
+                MSG_LOCK_MS, android.os.SystemClock.elapsedRealtime(),
+                p.getLong("mlWall_" + pkg, 0), System.currentTimeMillis());
+    }
+
     // ---- Escape lock: when one exit closes, the others close with it.
 
     static final long ESCAPE_MS = 10 * 60_000L;
@@ -249,7 +312,7 @@ final class Rules {
         if (protectedHours) return "Feeds and videos are shut until 08:30.";
         if (escapeLeftMs > 0) {
             long min = (escapeLeftMs + 59_999) / 60_000;
-            return "Messages just closed, so the other exits are shut too, for " + min + " more min.";
+            return "Messages are shut for a while, so the other exits are shut too, for " + min + " more min.";
         }
         return null;
     }
@@ -318,6 +381,7 @@ final class Rules {
         e.putLong("cooldownUntil", 0);
         for (String m : Config.MESSAGING) e.putLong("lockWall_" + m, 0).putLong("lockMark_" + m, 0);
         e.putLong("escWall", 0).putLong("escDur", 0).putLong("focWall", 0);
+        for (String m : Config.MESSAGING) e.putLong("mlWall_" + m, 0).putLong("mlMark_" + m, 0);
         e.putString("nightOverride", today());
         e.putString("morningDone", today());
         e.putLong("setOpenAt", now).putLong("setOpenUntil", now + SETTINGS_OPEN_MS);
