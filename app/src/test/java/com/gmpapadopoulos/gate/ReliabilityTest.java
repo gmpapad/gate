@@ -10,7 +10,7 @@ import org.junit.Test;
 
 import java.util.Arrays;
 
-/** The parts that decide things: grey-screen save and restore, Calm minutes, rule order, name matching. */
+/** The parts that decide things: grey-screen save and restore, rule order, name matching. */
 public class ReliabilityTest {
 
     // Grey screen
@@ -56,30 +56,6 @@ public class ReliabilityTest {
         assertEquals(12, again.next.prevMode);
         assertNull(again.setMode);
         assertNull(again.setEnabled);
-    }
-
-    // Calm minutes
-
-    @Test
-    public void calmCountsElapsedTimeUpToTheCap() {
-        assertEquals(10_000, Rules.calmDelta(1_000, 11_000, true, true));
-        assertEquals(Rules.CALM_CAP_MS, Rules.calmDelta(0 + 1, 10_000_000, true, true));
-    }
-
-    @Test
-    public void calmCountsNothingWithScreenOffAndNoAudio() {
-        assertEquals(0, Rules.calmDelta(1_000, 11_000, false, true));
-    }
-
-    @Test
-    public void calmCountsNothingBeforeSeven() {
-        assertEquals(0, Rules.calmDelta(1_000, 11_000, true, false));
-    }
-
-    @Test
-    public void calmIgnoresMissingMarkAndBackwardsClocks() {
-        assertEquals(0, Rules.calmDelta(0, 11_000, true, true));
-        assertEquals(0, Rules.calmDelta(20_000, 11_000, true, true));
     }
 
     // Which rule wins

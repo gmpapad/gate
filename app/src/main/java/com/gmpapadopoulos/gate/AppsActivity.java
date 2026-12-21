@@ -29,22 +29,6 @@ public class AppsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        PackageManager pm = getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        Set<String> seen = new HashSet<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
-            String p = ri.activityInfo.packageName;
-            if (p.equals(getPackageName()) || Config.NEVER_GATE.contains(p) || !seen.add(p)) continue;
-            apps.add(new String[]{p, ri.loadLabel(pm).toString()});
-        }
-        Config.Snapshot s = Config.get(this);
-        apps.sort((a, b) -> {
-            boolean ga = s.mode(a[0]) == Config.WAIT || s.mode(a[0]) == Config.PEOPLE;
-            boolean gb = s.mode(b[0]) == Config.WAIT || s.mode(b[0]) == Config.PEOPLE;
-            if (ga != gb) return ga ? -1 : 1;
-            return a[1].toLowerCase(Locale.ROOT).compareTo(b[1].toLowerCase(Locale.ROOT));
-        });
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         Ui.insets(root);
@@ -83,11 +67,57 @@ public class AppsActivity extends Activity {
             }
         };
         list.setAdapter(adapter);
+        loading = Ui.text(this, "Loading apps…", 15, false, true);
+        loading.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        root.addView(loading);
         list.setOnItemClickListener((parent, view, position, id) -> choose(apps.get(position)));
         root.addView(list, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
+        load();
+    }
+
+    private TextView loading;
+
+    /** Reads installed apps in the background; the list fills in when it's ready. */
+    private void load() {
+        final String me = getPackageName();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            List<String[]> found = new ArrayList<>();
+            String error = null;
+            try {
+                PackageManager pm = app.getPackageManager();
+                Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                Set<String> seen = new HashSet<>();
+                for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
+                    String p = ri.activityInfo.packageName;
+                    if (p.equals(me) || Config.NEVER_GATE.contains(p) || !seen.add(p)) continue;
+                    found.add(new String[]{p, ri.loadLabel(pm).toString()});
+                }
+                Config.Snapshot s = Config.get(app);
+                found.sort((a, b) -> {
+                    boolean ga = s.mode(a[0]) == Config.WAIT || s.mode(a[0]) == Config.PEOPLE;
+                    boolean gb = s.mode(b[0]) == Config.WAIT || s.mode(b[0]) == Config.PEOPLE;
+                    if (ga != gb) return ga ? -1 : 1;
+                    return a[1].toLowerCase(Locale.ROOT).compareTo(b[1].toLowerCase(Locale.ROOT));
+                });
+            } catch (Throwable t) {
+                error = t.toString();
+                Diag.e(app, "list apps", t);
+            }
+            final String err = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                apps.clear();
+                apps.addAll(found);
+                adapter.notifyDataSetChanged();
+                if (err != null) loading.setText("Couldn't read the app list: " + err);
+                else if (found.isEmpty()) loading.setText("No apps found.");
+                else loading.setVisibility(View.GONE);
+            });
+        }, "gate-apps").start();
     }
 
     private String modeText(int mode) {

@@ -18,13 +18,11 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.io.File;
-import java.io.FileWriter;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-/** Before the phone opens up in the morning: write 200 words, then spend 7 minutes in Calm. */
+/** Before the phone opens up in the morning: write 120 words and save them, then sit for 7 minutes. */
 public class MorningActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -33,12 +31,12 @@ public class MorningActivity extends Activity {
 
     private EditText journal;
     private TextView journalCount;
-    private Button share;
+    private Button save;
+    private TextView saveState;
     private TextView timer;
     private Button startBtn;
     private Button openBtn;
     private int lastBuzzMinute = -1;
-    private String calmPkg;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -60,8 +58,8 @@ public class MorningActivity extends Activity {
                 15, false, true));
         col.addView(Ui.text(this, "Good morning.", 28, true, false));
         col.addView(Ui.text(this,
-                "Two things before the phone opens up. Write 200 words, then spend 7 minutes in Calm. "
-                        + "Calls, alarms, calendar, maps, camera and Calm already work.", 15, false, true));
+                "Two things before the phone opens up. Write at least 120 words and save them, then sit "
+                        + "for 7 minutes. Calls, alarms, calendar, maps and camera already work.", 15, false, true));
 
         // 1. Write
         col.addView(Ui.header(this, "1. Write"));
@@ -83,53 +81,27 @@ public class MorningActivity extends Activity {
         col.addView(journal);
         journalCount = Ui.text(this, "", 14, false, true);
         col.addView(journalCount);
-        share = Ui.secondary(this, "Send to Google Docs or Notes");
-        share.setOnClickListener(v -> {
-            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Morning journal " + day)
-                    .putExtra(Intent.EXTRA_TEXT, day + "\n\n" + journal.getText());
-            try {
-                startActivity(Intent.createChooser(send, "Send journal to"));
-            } catch (Throwable ignored) {
-            }
-        });
-        col.addView(share);
+        save = Ui.secondary(this, "Save to Notes");
+        save.setOnClickListener(v -> saveToNotes(""));
+        col.addView(save);
+        saveState = Ui.text(this, "", 13, false, true);
+        col.addView(saveState);
 
-        // 2. Calm, or a plain timer when Calm isn't installed
-        calmPkg = Rules.calmPkg(this);
-        if (calmPkg != null) {
-            col.addView(Ui.header(this, "2. Seven minutes of meditation"));
-            col.addView(Ui.text(this,
-                    "Open " + Ui.label(this, calmPkg) + " and meditate. Gate counts the time you spend in it. Come back here when "
-                            + "the clock is full.", 14, false, true));
-            timer = Ui.text(this, "00:00 / 07:00", 36, true, false);
-            col.addView(timer);
-            startBtn = Ui.secondary(this, "Open " + Ui.label(this, calmPkg));
-            startBtn.setOnClickListener(v -> {
-                Intent li = getPackageManager().getLaunchIntentForPackage(calmPkg);
-                if (li == null) {
-                    android.widget.Toast.makeText(this, "Couldn't open it. Use the timer here instead.",
-                            android.widget.Toast.LENGTH_LONG).show();
-                    return;
-                }
-                safeStart(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
-            });
-        } else {
-            col.addView(Ui.header(this, "2. Sit still for seven minutes"));
-            col.addView(Ui.text(this,
-                    "Calm isn't installed, so Gate keeps time. Put the phone face down. It buzzes softly "
-                            + "every minute and longer at the end.", 14, false, true));
-            timer = Ui.text(this, "07:00", 40, true, false);
-            col.addView(timer);
-            startBtn = Ui.secondary(this, "Start");
-            startBtn.setOnClickListener(v -> {
-                st.edit().putLong("medStart_" + day, System.currentTimeMillis()).apply();
-                lastBuzzMinute = 0;
-                handler.removeCallbacks(tick);
-                handler.post(tick);
-                refresh();
-            });
-        }
+        // 2. Sit, on Gate's own timer
+        col.addView(Ui.header(this, "2. Sit still for seven minutes"));
+        col.addView(Ui.text(this,
+                "Put the phone face down. It buzzes softly every minute and longer at the end. Use any "
+                        + "meditation you like, the timer here is what counts.", 14, false, true));
+        timer = Ui.text(this, "07:00", 40, true, false);
+        col.addView(timer);
+        startBtn = Ui.secondary(this, "Start");
+        startBtn.setOnClickListener(v -> {
+            st.edit().putLong("medStart_" + day, System.currentTimeMillis()).apply();
+            lastBuzzMinute = 0;
+            handler.removeCallbacks(tick);
+            handler.post(tick);
+            refresh();
+        });
         col.addView(startBtn);
 
         openBtn = Ui.primary(this, "Open my phone");
@@ -179,21 +151,35 @@ public class MorningActivity extends Activity {
     }
 
     private boolean meditationDone() {
-        return calmPkg != null ? Rules.calmDone(this) : st.getBoolean("medDone_" + day, false);
+        return st.getBoolean("medDone_" + day, false);
     }
 
     private boolean running() {
-        return calmPkg == null && medStart() > 0 && !meditationDone();
+        return medStart() > 0 && !meditationDone();
+    }
+
+    /** True when exactly what is in the box now has been saved to Notes. */
+    private boolean saved() {
+        String now = journal.getText().toString().trim();
+        return !now.isEmpty() && now.equals(st.getString("journalSaved_" + day, null));
+    }
+
+    private void saveToNotes(String note) {
+        String text = journal.getText().toString().trim();
+        if (text.isEmpty() && note.isEmpty()) return;
+        boolean ok = Notes.saveJournal(this, day, "Morning journal" + note,
+                text.isEmpty() ? "(nothing written)" : text);
+        if (ok) {
+            st.edit().putString("journalSaved_" + day, text).apply();
+            android.widget.Toast.makeText(this, "Saved to Notes", android.widget.Toast.LENGTH_SHORT).show();
+        } else {
+            android.widget.Toast.makeText(this, "Couldn't save. Your text is still here, try again.",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+        refresh();
     }
 
     private void refreshTimer() {
-        if (calmPkg != null) {
-            long ms = Math.min(Rules.calmMs(this), Rules.MEDITATION_MS);
-            timer.setText(String.format(Locale.ROOT, "%02d:%02d / %02d:%02d",
-                    ms / 60_000, (ms / 1000) % 60, Rules.MEDITATION_MS / 60_000, 0));
-            refresh();
-            return;
-        }
         long start = medStart();
         long left = Rules.MEDITATION_MS;
         if (meditationDone()) {
@@ -220,17 +206,19 @@ public class MorningActivity extends Activity {
     }
 
     private void refresh() {
-        int n = Rules.words(journal.getText());
-        boolean wrote = n >= Rules.MORNING_WORDS;
-        journalCount.setText(wrote ? "Done, " + n + " words." : n + " / " + Rules.MORNING_WORDS + " words");
-        share.setEnabled(wrote);
+        int n = Rules.journalWords(journal.getText());
+        boolean enough = n >= Rules.MORNING_WORDS;
+        boolean isSaved = saved();
+        boolean wrote = enough && isSaved;
+        journalCount.setText(enough ? n + " words. Enough." : n + " / " + Rules.MORNING_WORDS + " words");
+        save.setEnabled(!journal.getText().toString().trim().isEmpty() && !isSaved);
+        save.setText(isSaved ? "Saved to Notes" : st.getString("journalSaved_" + day, null) != null
+                ? "Save changes to Notes" : "Save to Notes");
+        saveState.setText(isSaved ? "In Gate Notes as today's journal." : "");
         boolean sat = meditationDone();
         if (sat) {
             startBtn.setText("Done");
             startBtn.setEnabled(false);
-        } else if (calmPkg != null) {
-            startBtn.setText("Open " + Ui.label(this, calmPkg));
-            startBtn.setEnabled(true);
         } else if (medStart() > 0) {
             startBtn.setText("Start over");
             startBtn.setEnabled(true);
@@ -240,11 +228,14 @@ public class MorningActivity extends Activity {
         }
         openBtn.setEnabled(wrote && sat);
         openBtn.setText(wrote && sat ? "Open my phone"
-                : !wrote ? "Write first" : "Then seven minutes in Calm");
+                : !enough ? "Write first" : !isSaved ? "Save to Notes first" : "Then sit for seven minutes");
     }
 
     private void finishRitual() {
-        saveJournal("");
+        if (!saved()) {
+            refresh();
+            return;
+        }
         Rules.markMorningDone(this);
         GateLog.add(this, GateLog.MORNING_DONE, "Morning", null, 0);
         goHome();
@@ -255,24 +246,13 @@ public class MorningActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Skip this morning?")
                 .setItems(reasons, (d, which) -> {
-                    saveJournal(" (skipped: " + reasons[which] + ")");
+                    saveToNotes(" (skipped: " + reasons[which] + ")");
                     Rules.useSkip(this);
                     GateLog.add(this, GateLog.MORNING_SKIP, "Morning", reasons[which], 0);
                     goHome();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
-    }
-
-    /** Keeps every entry in one file on the phone, so nothing gets lost if you didn't send it. */
-    private void saveJournal(String note) {
-        String text = journal.getText().toString().trim();
-        if (text.isEmpty() && note.isEmpty()) return;
-        try (FileWriter w = new FileWriter(new File(getFilesDir(), "journal.txt"), true)) {
-            w.write(day + note + "\n" + text + "\n\n");
-        } catch (Exception ignored) {
-        }
-        Notes.add(this, "Morning journal" + note, text.isEmpty() ? "(nothing written)" : text);
     }
 
     private void buzz(long ms) {

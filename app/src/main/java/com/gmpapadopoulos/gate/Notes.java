@@ -42,13 +42,13 @@ final class Notes {
         return new File(c.getFilesDir(), "notes.jsonl");
     }
 
-    static synchronized void add(Context c, String source, String text) {
-        if (text == null || text.trim().isEmpty()) return;
+    static synchronized boolean add(Context c, String source, String text) {
+        if (text == null || text.trim().isEmpty()) return false;
         migrate(c);
-        append(c, System.currentTimeMillis(), source, text.trim());
+        return append(c, System.currentTimeMillis(), source, text.trim());
     }
 
-    private static void append(Context c, long t, String source, String text) {
+    private static boolean append(Context c, long t, String source, String text) {
         try {
             JSONObject o = new JSONObject();
             o.put("t", t);
@@ -58,8 +58,66 @@ final class Notes {
                 w.write(o.toString());
                 w.write('\n');
             }
-        } catch (Exception ignored) {
+            return true;
+        } catch (Exception e) {
+            Diag.e(c, "save a note", e);
+            return false;
         }
+    }
+
+    /**
+     * Saves the morning journal as one entry per day: the first save adds it, later saves replace
+     * that day's entry. The file is rewritten through a temporary copy, so a failure leaves the old
+     * notes intact. Returns false if anything went wrong.
+     */
+    static synchronized boolean saveJournal(Context c, String day, String source, String text) {
+        migrate(c);
+        try {
+            JSONObject o = new JSONObject();
+            o.put("t", System.currentTimeMillis());
+            o.put("s", source);
+            o.put("x", text.trim());
+            o.put("d", day);
+            List<String> lines = new ArrayList<>();
+            File f = file(c);
+            if (f.exists()) {
+                try (BufferedReader r = new BufferedReader(new FileReader(f))) {
+                    String line;
+                    while ((line = r.readLine()) != null) lines.add(line);
+                }
+            }
+            List<String> out = upsertDay(lines, day, o.toString());
+            File tmp = new File(c.getFilesDir(), "notes.jsonl.tmp");
+            try (FileWriter w = new FileWriter(tmp, false)) {
+                for (String l : out) {
+                    w.write(l);
+                    w.write('\n');
+                }
+            }
+            if (!tmp.renameTo(f)) throw new java.io.IOException("could not replace notes file");
+            Diag.log(c, "Journal saved to Notes for " + day);
+            return true;
+        } catch (Exception e) {
+            Diag.e(c, "save the journal", e);
+            return false;
+        }
+    }
+
+    /** Replaces the line that holds this day's journal, or adds one at the end. */
+    static List<String> upsertDay(List<String> lines, String day, String newLine) {
+        String marker = "\"d\":\"" + day + "\"";
+        List<String> out = new ArrayList<>();
+        boolean done = false;
+        for (String l : lines) {
+            if (!done && l.contains(marker)) {
+                out.add(newLine);
+                done = true;
+            } else {
+                out.add(l);
+            }
+        }
+        if (!done) out.add(newLine);
+        return out;
     }
 
     /** Brings in the inbox lines that version 0.1 kept in captures.txt. Runs once. */

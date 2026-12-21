@@ -245,13 +245,31 @@ public class HealthActivity extends Activity {
                 + (Config.get(this).people.isEmpty() ? " Your list is empty." : ""));
     }
 
+    /** One line that says whether Gate is working, and if not, what kind of problem it is. */
+    private String overall() {
+        String a = a11yState();
+        if ("OFF".equals(a)) return "PERMISSION MISSING: the Gate service is switched off in Accessibility.";
+        if ("STALLED".equals(a)) return "NOT RUNNING: the Gate service is switched on but Android isn't running it. Switch it off and on.";
+        java.util.List<String> recent = Diag.tail(this, 40);
+        for (String l : recent) {
+            if (l.contains("Fail-safe") || l.contains("did not appear") || l.contains("FAILED") || l.contains("Exception")) {
+                return "DEGRADED: something failed recently. See the log below.";
+            }
+        }
+        boolean greyBroken = Config.get(this).grayOn && !Gray.canWrite(this);
+        if (greyBroken) return "DEGRADED: blocking works, but grey can't be enforced (adb permission missing).";
+        return "WORKING normally.";
+    }
+
     private String statusText(boolean detailed) {
         StringBuilder sb = new StringBuilder();
+        sb.append(overall()).append("\n\n");
         sb.append(line(a11yState(), "Gate service (sees which app opens)"));
         sb.append(line(notifState(), "Notification access (sees who wrote)"));
         sb.append(line(Gray.canWrite(this) ? "OK" : "OFF", "Grey screen permission"
                 + (Gray.canWrite(this) ? "" : " (needs the adb command once)")));
         sb.append(line(Gray.ours(this) ? "ON" : "off", "Grey screen switched on by Gate right now"));
+        sb.append(line(Rules.grayWanted(this) ? "YES" : "no", "Grey should be on now (23:00 to 08:30)"));
         sb.append("     Grey setting now: filter=" + Settings.Secure.getInt(getContentResolver(),
                 "accessibility_display_daltonizer_enabled", -1) + ", mode=" + Settings.Secure.getInt(
                 getContentResolver(), "accessibility_display_daltonizer", -1)
@@ -270,10 +288,8 @@ public class HealthActivity extends Activity {
         } catch (Throwable ignored) {
         }
         sb.append(line(admin ? "OK" : "OFF", "Uninstall protection"));
-        String calm = Rules.calmPkg(this);
-        sb.append(line(calm != null ? "OK" : "MISSING", calm != null
-                ? "Calm found. Today so far: " + (Rules.calmMs(this) / 60_000) + " min"
-                : "Calm not installed, so the morning ritual uses Gate's own timer"));
+        long cd = Rules.cooldownLeft(this);
+        sb.append(line(cd > 0 ? "ON" : "off", "Break after rapid use" + (cd > 0 ? ", " + (cd / 1000) + " s left" : "")));
         long ago = GateService.lastFgAt == 0 ? -1 : (System.currentTimeMillis() - GateService.lastFgAt) / 1000;
         sb.append("\nLast app Gate saw: ").append(GateService.lastFgAt == 0 ? "none yet"
                 : Ui.label(this, GateService.lastFgPkg) + ", " + ago + " seconds ago");

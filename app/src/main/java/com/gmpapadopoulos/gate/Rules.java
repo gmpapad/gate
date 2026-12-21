@@ -23,11 +23,56 @@ final class Rules {
     /** Grey screen ends at 08:30, minutes after midnight. */
     static final int GRAY_END_MIN = 8 * 60 + 30;
     static final int NIGHT_WORDS = 150;
-    static final int MORNING_WORDS = 200;
+    static final int MORNING_WORDS = 120;
     static final int MEDITATION_MS = 7 * 60_000;
-    /** Calm and Calm Health. Time spent in either one counts toward the morning ritual. */
-    static final String[] CALM_PKGS = {"com.calm.android", "com.calm.evexia", "com.getsomeheadspace.android"};
     static final int COOLDOWN_MIN = 3;
+    static final long COOLDOWN_MS = COOLDOWN_MIN * 60_000L;
+
+    // ---- Rapid use: 5 launches of restricted apps within 3 minutes start a 3 minute cooldown.
+
+    static final int LOOP_LAUNCHES = 5;
+    static final long LOOP_WINDOW_MS = 3 * 60_000L;
+
+    /** Counts one launch and returns how many fall in the last 3 minutes, this one included. */
+    static int recordLaunch(Context c) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        SharedPreferences p = st(c);
+        String saved = p.getInt("launchBoot", -2) == bootCount(c) ? p.getString("launches", "") : "";
+        String next = append(saved, now, LOOP_WINDOW_MS);
+        int n = countIn(next, now, LOOP_WINDOW_MS);
+        p.edit().putInt("launchBoot", bootCount(c))
+                .putString("launches", n >= LOOP_LAUNCHES ? "" : next).apply();
+        return n;
+    }
+
+    /** How many comma-separated times fall within the window before now. Junk is skipped. */
+    static int countIn(String saved, long now, long window) {
+        int n = 0;
+        if (saved == null || saved.isEmpty()) return 0;
+        for (String part : saved.split(",")) {
+            try {
+                long t = Long.parseLong(part);
+                if (now - t >= 0 && now - t < window) n++;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return n;
+    }
+
+    /** Adds now and drops times that fell out of the window. */
+    static String append(String saved, long now, long window) {
+        StringBuilder b = new StringBuilder();
+        if (saved != null && !saved.isEmpty()) {
+            for (String part : saved.split(",")) {
+                try {
+                    long t = Long.parseLong(part);
+                    if (now - t >= 0 && now - t < window) b.append(t).append(',');
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return b.append(now).toString();
+    }
 
     static SharedPreferences st(Context c) {
         return c.getApplicationContext().getSharedPreferences("state", Context.MODE_PRIVATE);
@@ -72,36 +117,6 @@ final class Rules {
         return grayAt(t.getHour() * 60 + t.getMinute());
     }
 
-    static String calmPkg(Context c) {
-        for (String p : CALM_PKGS) if (Ui.installed(c, p)) return p;
-        return null;
-    }
-
-    static long calmMs(Context c) {
-        return st(c).getLong("calm_" + today(), 0);
-    }
-
-    static void addCalm(Context c, long ms) {
-        if (ms <= 0) return;
-        st(c).edit().putLong("calm_" + today(), calmMs(c) + ms).apply();
-    }
-
-    /** Longest stretch one check can add, so a stalled timer can't hand out minutes. */
-    static final long CALM_CAP_MS = 120_000;
-
-    /**
-     * How much of the time since the mark counts as Calm time. Nothing before 07:00 and nothing
-     * while the screen is off with no audio playing.
-     */
-    static long calmDelta(long markMs, long nowMs, boolean awake, boolean afterSeven) {
-        if (markMs <= 0 || !awake || !afterSeven) return 0;
-        return Math.max(0, Math.min(nowMs - markMs, CALM_CAP_MS));
-    }
-
-    static boolean calmDone(Context c) {
-        return calmMs(c) >= MEDITATION_MS;
-    }
-
     static boolean nightActive(Context c) {
         return Config.get(c).nightOn && nightWindow()
                 && !today().equals(st(c).getString("nightOverride", ""));
@@ -112,12 +127,21 @@ final class Rules {
                 && !today().equals(st(c).getString("morningDone", ""));
     }
 
+    static long cooldownLeft(Context c) {
+        SharedPreferences p = st(c);
+        if (p.getLong("cdWall", 0) == 0) return 0;
+        return Timed.remaining(p.getInt("cdBoot", -2) == bootCount(c), p.getLong("cdMark", 0),
+                COOLDOWN_MS, android.os.SystemClock.elapsedRealtime(),
+                p.getLong("cdWall", 0), System.currentTimeMillis());
+    }
+
     static boolean cooldownActive(Context c) {
-        return System.currentTimeMillis() < st(c).getLong("cooldownUntil", 0);
+        return cooldownLeft(c) > 0;
     }
 
     static long cooldownUntil(Context c) {
-        return st(c).getLong("cooldownUntil", 0);
+        long left = cooldownLeft(c);
+        return left > 0 ? System.currentTimeMillis() + left : 0;
     }
 
     /** Apps that stay open at night: phone, alarms, maps, calendar, camera, wallet, SMS, home screen. */
@@ -225,30 +249,11 @@ final class Rules {
 
     /** Opens of this app in the last 10 minutes, kept across restarts. Monotonic clock within a boot. */
     static int recentOpens(String saved, long now) {
-        int n = 0;
-        if (saved == null || saved.isEmpty()) return 0;
-        for (String part : saved.split(",")) {
-            try {
-                long t = Long.parseLong(part);
-                if (now - t >= 0 && now - t < MSG_WINDOW_MS) n++;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return n;
+        return countIn(saved, now, MSG_WINDOW_MS);
     }
 
     static String addOpen(String saved, long now) {
-        StringBuilder b = new StringBuilder();
-        if (saved != null && !saved.isEmpty()) {
-            for (String part : saved.split(",")) {
-                try {
-                    long t = Long.parseLong(part);
-                    if (now - t >= 0 && now - t < MSG_WINDOW_MS) b.append(t).append(',');
-                } catch (NumberFormatException ignored) {
-                }
-            }
-        }
-        return b.append(now).toString();
+        return append(saved, now, MSG_WINDOW_MS);
     }
 
     /** Counts this open. Returns true if it is allowed, false if it was one too many. */
@@ -378,7 +383,7 @@ final class Rules {
         long now = System.currentTimeMillis();
         android.content.SharedPreferences.Editor e = st(c).edit();
         e.putLong("emergencyUntil", now + EMERGENCY_MS);
-        e.putLong("cooldownUntil", 0);
+        e.putLong("cooldownUntil", 0).putLong("cdWall", 0);
         for (String m : Config.MESSAGING) e.putLong("lockWall_" + m, 0).putLong("lockMark_" + m, 0);
         e.putLong("escWall", 0).putLong("escDur", 0).putLong("focWall", 0);
         for (String m : Config.MESSAGING) e.putLong("mlWall_" + m, 0).putLong("mlMark_" + m, 0);
@@ -432,7 +437,9 @@ final class Rules {
     }
 
     static void startCooldown(Context c) {
-        st(c).edit().putLong("cooldownUntil", System.currentTimeMillis() + COOLDOWN_MIN * 60_000L).apply();
+        st(c).edit().putLong("cdMark", android.os.SystemClock.elapsedRealtime())
+                .putInt("cdBoot", bootCount(c))
+                .putLong("cdWall", System.currentTimeMillis() + COOLDOWN_MS).apply();
     }
 
     /**
@@ -447,6 +454,21 @@ final class Rules {
             if (w.length() < 3) continue;
             int k = seen.merge(w, 1, Integer::sum);
             if (k <= 3) n++;
+        }
+        return n;
+    }
+
+    /** Whether the screen should be grey right now. Used by the service and by the repair alarm. */
+    static boolean grayWanted(Context c) {
+        return Config.get(c).grayOn && grayWindow() && !emergencyActive(c);
+    }
+
+    /** Plain word count for the journal: every word counts, in any language. */
+    static int journalWords(CharSequence text) {
+        if (text == null) return 0;
+        int n = 0;
+        for (String w : text.toString().trim().split("\\s+")) {
+            if (w.codePoints().anyMatch(Character::isLetterOrDigit)) n++;
         }
         return n;
     }

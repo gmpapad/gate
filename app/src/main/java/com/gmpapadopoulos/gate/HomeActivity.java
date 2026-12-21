@@ -240,23 +240,48 @@ public class HomeActivity extends Activity {
         Chats.openWhatsApp(this, "com.whatsapp", digits);
     }
 
+    private volatile boolean appsLoading;
+
+    /** Reads the app list in the background, so the home screen never freezes on it. */
     private void loadApps() {
-        PackageManager pm = getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        Set<String> seen = new HashSet<>();
-        for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
-            String p = ri.activityInfo.packageName;
-            if (!seen.add(p)) continue;
-            String label = ri.loadLabel(pm).toString();
-            apps.add(new String[]{p, label, Config.norm(label)});
-        }
-        apps.sort((a, b) -> a[1].compareToIgnoreCase(b[1]));
+        if (appsLoading) return;
+        appsLoading = true;
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            java.util.List<String[]> found = new java.util.ArrayList<>();
+            try {
+                PackageManager pm = app.getPackageManager();
+                Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                Set<String> seen = new HashSet<>();
+                for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
+                    String p = ri.activityInfo.packageName;
+                    if (!seen.add(p)) continue;
+                    String label = ri.loadLabel(pm).toString();
+                    found.add(new String[]{p, label, Config.norm(label)});
+                }
+                found.sort((a, b) -> a[1].compareToIgnoreCase(b[1]));
+            } catch (Throwable t) {
+                Diag.e(app, "list apps for search", t);
+            }
+            runOnUiThread(() -> {
+                appsLoading = false;
+                if (isFinishing() || isDestroyed()) return;
+                apps.clear();
+                apps.addAll(found);
+                refreshResults();
+            });
+        }, "gate-apps").start();
     }
 
     private void refreshResults() {
         results.removeAllViews();
         String q = Config.norm(search.getText());
         if (q.length() < 2) return;
+        if (apps.isEmpty()) {
+            results.addView(Ui.text(this, appsLoading ? "Loading apps…" : "Couldn't read the app list.", 14, false, true));
+            if (!appsLoading) loadApps();
+            return;
+        }
         int shown = 0;
         for (String[] a : apps) {
             if (!a[2].contains(q)) continue;

@@ -7,15 +7,12 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
-import android.media.AudioManager;
 import android.os.Handler;
-import android.os.PowerManager;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
-import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -69,12 +66,16 @@ public class GateService extends AccessibilityService {
     private long browserCheckedAt;
     private long siteCooldownUntil;
     private long lastGateAt;
-    /** When the current stay in Calm began, or 0. Counts toward the morning ritual. */
-    private long calmMark;
     private String lastGateKey;
 
-    /** Recent app opens for the loop detector: {package, time}. */
-    private final ArrayDeque<Object[]> opens = new ArrayDeque<>();
+    /**
+     * The app Gate is holding a screen over right now. While it stays on top without permission,
+     * Gate keeps re-showing its screen and, if that fails twice, sends you Home.
+     */
+    private String blockedPkg;
+    private Intent lastScreen;
+    private int screenTries;
+    private final Runnable verifyTask = this::verifyBlocked;
 
     private final Runnable tickTask = new Runnable() {
         @Override
@@ -127,18 +128,9 @@ public class GateService extends AccessibilityService {
         Diag.log(this, "Gate service connected");
         restoreVisit();
         RepairReceiver.arm(this);
-        calmMark = Rules.st(this).getLong("calmMark", 0);
-        if (calmMark > 0) flushCalm(false); // the service restarted in the middle of a Calm stretch
-        try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root != null && root.getPackageName() != null && isCalm(root.getPackageName().toString())) {
-                fgPkg = root.getPackageName().toString();
-                setCalmMark(System.currentTimeMillis()); // still in Calm: keep counting
-            }
-        } catch (Throwable t) {
-            Diag.e(this, "find the open app after a restart", t);
-        }
         Rules.init(this);
+        // Whatever is on screen right now gets judged at once, without waiting for the next switch.
+        handler.postDelayed(() -> reconcile(false), 500);
         Keeper.watch(this);
         Keeper.repair(this);
         handler.removeCallbacks(tickTask);
@@ -152,15 +144,57 @@ public class GateService extends AccessibilityService {
         Quiet.apply(this, Quiet.wanted(this));
         Keeper.repair(this);
         if (visitPkg != null && visitLeft() <= 0) endVisit(true);
-        if (calmMark > 0 && isCalm(fgPkg)) flushCalm(true);
-        String pkg = fgPkg;
-        if (pkg == null || pkg.equals(getPackageName())) return;
-        String rule = Rules.blockFor(this, pkg);
-        if (rule != null) showRule(rule);
+        reconcile(true);
+    }
+
+    /** The app actually on screen, read from the window itself. Null for shades, keyboards, dialogs. */
+    private String topPkg() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root == null || root.getPackageName() == null) return null;
+            String p = root.getPackageName().toString();
+            return Config.PASS_THROUGH.contains(p) ? null : p;
+        } catch (Throwable t) {
+            Diag.e(this, "read the app on screen", t);
+            return null;
+        }
+    }
+
+    /**
+     * Checks the app on screen against the rules, whatever events arrived or didn't. Catches a missed
+     * switch, a rule that started while you were inside an app, and an app left open after a restart.
+     */
+    private void reconcile(boolean periodic) {
+        String top = topPkg();
+        if (top == null) top = fgPkg;
+        if (top == null || top.equals(getPackageName())) return;
+        if (!top.equals(fgPkg)) {
+            Diag.log(this, "Missed a switch, now on " + top);
+            onForeground(top, "", false);
+            return;
+        }
+        if (top.equals(blockedPkg)) {
+            enforceAgain("still on screen");
+            return;
+        }
+        if (Rules.emergencyActive(this)) return;
+        String rule = Rules.blockFor(this, top);
+        if (rule != null) {
+            blockedPkg = top;
+            showRule(rule);
+            return;
+        }
+        if (periodic) {
+            Config.Snapshot s = Config.get(this);
+            if (s.mode(top) == Config.PEOPLE && Rules.messagingLockLeft(this, top) > 0
+                    && !NotifWatcher.callActive(top) && !s.travel) {
+                onForeground(top, "", false);
+            }
+        }
     }
 
     private void enforceGray() {
-        Gray.apply(this, Config.get(this).grayOn && Rules.grayWindow() && !Rules.emergencyActive(this));
+        Gray.apply(this, Rules.grayWanted(this));
     }
 
     void enforceGrayNow() {
@@ -228,62 +262,6 @@ public class GateService extends AccessibilityService {
         overlay = null;
     }
 
-    private static boolean isCalm(String pkg) {
-        if (pkg == null) return false;
-        for (String c : Rules.CALM_PKGS) if (c.equals(pkg)) return true;
-        return false;
-    }
-
-    private boolean awake() {
-        try {
-            PowerManager pm = getSystemService(PowerManager.class);
-            AudioManager am = getSystemService(AudioManager.class);
-            return (pm != null && pm.isInteractive()) || (am != null && am.isMusicActive());
-        } catch (Throwable t) {
-            Diag.e(this, "check screen and audio", t);
-            return true;
-        }
-    }
-
-    private void setCalmMark(long t) {
-        calmMark = t;
-        Rules.st(this).edit().putLong("calmMark", t).apply();
-    }
-
-    /**
-     * Adds the time since the last mark to today's Calm total. The mark is saved, so a restart
-     * of the service loses at most one short stretch. A locked screen still counts while audio plays.
-     */
-    private void flushCalm(boolean keepGoing) {
-        if (calmMark <= 0) return;
-        long now = System.currentTimeMillis();
-        Rules.addCalm(this, Rules.calmDelta(calmMark, now, awake(), Rules.hour() >= Rules.NIGHT_END));
-        setCalmMark(keepGoing ? now : 0);
-    }
-
-    /** Three opens of the same gated app in a minute, or four different apps in 90 seconds. */
-    private boolean loopDetected(String pkg, Config.Snapshot s) {
-        if (!s.loopOn || Rules.daySafe(this, pkg)) return false;
-        long now = System.currentTimeMillis();
-        opens.addLast(new Object[]{pkg, now});
-        Iterator<Object[]> it = opens.iterator();
-        while (it.hasNext()) {
-            if (now - (Long) it.next()[1] > 180_000) it.remove();
-        }
-        int same = 0;
-        Set<String> distinct = new HashSet<>();
-        for (Object[] o : opens) {
-            distinct.add((String) o[0]);
-            if (pkg.equals(o[0]) && now - (Long) o[1] <= 180_000) same++;
-        }
-        boolean watched = s.mode(pkg) == Config.WAIT || s.mode(pkg) == Config.PEOPLE || Browsers.isBrowser(pkg);
-        if ((watched && same >= 10) || distinct.size() >= 10) {
-            opens.clear();
-            return true;
-        }
-        return false;
-    }
-
     @Override
     public void onInterrupt() {
         Diag.log(this, "Android interrupted the Gate service");
@@ -292,10 +270,9 @@ public class GateService extends AccessibilityService {
     @Override
     public void onDestroy() {
         Diag.log(this, "Gate service stopped");
-        flushCalm(false);
         removeOverlay();
-        Quiet.apply(this, false);
-        Gray.apply(this, false); // never leave the screen grey when Gate isn't running
+        // Grey and quiet stay as they are: a stopped service must not lift them. The repair alarm
+        // puts the original settings back when their hours end, even if Gate stays off.
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
@@ -383,30 +360,56 @@ public class GateService extends AccessibilityService {
     }
 
     private void onForeground(String pkg, String cls) {
-        if (pkg.equals(fgPkg)) return;
-        flushCalm(false);
+        if (pkg.equals(fgPkg)) {
+            // The same app again. Normally nothing to do, unless Gate is supposed to be covering it.
+            if (pkg.equals(blockedPkg)) enforceAgain("opened again");
+            return;
+        }
+        onForeground(pkg, cls, true);
+    }
+
+    /**
+     * The one place where an app on screen is judged. entry = a real switch into the app, which
+     * counts toward the limits; false = a re-check after a restart or a missed event, which doesn't.
+     */
+    private void onForeground(String pkg, String cls, boolean entry) {
         fgPkg = pkg;
         lastFgPkg = pkg;
         lastFgAt = System.currentTimeMillis();
-        if (isCalm(pkg)) setCalmMark(System.currentTimeMillis());
         boolean mine = pkg.equals(getPackageName());
         if (visitPkg != null && !pkg.equals(visitPkg)) endVisit(false); // leaving ends the visit for good
-        if (mine) return;
-        if (Rules.emergencyActive(this)) return;
+        if (mine) return; // Gate's own screen came up: the block is showing
+        blockedPkg = null;
+        if (Rules.emergencyActive(this)) {
+            Diag.log(this, "Allowed " + pkg + ": emergency exit");
+            return;
+        }
 
         // Calls always ring through, in every mode, at every hour.
         if (Config.MESSAGING.contains(pkg)) {
             String lc = cls.toLowerCase(Locale.ROOT);
-            if (lc.contains("voip") || lc.contains("call")) return;
+            if (lc.contains("voip") || lc.contains("call") || NotifWatcher.callActive(pkg)) return;
         }
 
         Config.Snapshot s = Config.get(this);
-        if (!s.paused() && loopDetected(pkg, s)) {
-            Rules.startCooldown(this);
-            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, Rules.COOLDOWN_MIN);
+        int mode0 = s.mode(pkg);
+        boolean restricted = (mode0 == Config.WAIT || mode0 == Config.PEOPLE)
+                && !Config.NEVER_GATE.contains(pkg) && !Rules.daySafe(this, pkg);
+        Long pass = passOnce.get(pkg);
+        boolean passing = pass != null && pass > System.currentTimeMillis();
+        if (entry && restricted && !passing && s.loopOn && !s.paused()) {
+            int n = Rules.recordLaunch(this);
+            Diag.log(this, "Launch " + n + "/" + Rules.LOOP_LAUNCHES + " in 3 min: " + pkg);
+            if (n >= Rules.LOOP_LAUNCHES) {
+                Rules.startCooldown(this);
+                GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, Rules.COOLDOWN_MIN);
+                Diag.log(this, "Cooldown started (" + Rules.COOLDOWN_MIN + " min)");
+            }
         }
         String rule = Rules.blockFor(this, pkg);
         if (rule != null) {
+            Diag.log(this, "Blocked " + pkg + ": " + rule);
+            blockedPkg = pkg;
             showRule(rule);
             return;
         }
@@ -434,10 +437,14 @@ public class GateService extends AccessibilityService {
             if (s.travel) return;
             if (NotifWatcher.callActive(pkg)) return; // calls always get through
             long left = Rules.messagingLockLeft(this, pkg);
-            if (left <= 0 && Rules.countMessagingOpen(this, pkg)) return; // opened freely
+            if (left <= 0 && (!entry || Rules.countMessagingOpen(this, pkg))) {
+                Diag.log(this, "Allowed " + pkg + ": within 3 opens in 10 min");
+                return;
+            }
             if (left <= 0) left = Rules.MSG_LOCK_MS;
             String at = java.time.LocalTime.now().plusSeconds(left / 1000).withSecond(0).withNano(0).toString();
-            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, 20);
+            if (entry) GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, 20);
+            Diag.log(this, "Blocked " + pkg + ": messages shut for " + (left / 60_000 + 1) + " min");
             showGate(GateActivity.KIND_LOCKED, pkg, null, null,
                     Ui.label(this, pkg) + " is shut until " + at,
                     "That was more than 3 opens in 10 minutes. Feeds and videos are shut too until then. "
@@ -445,10 +452,12 @@ public class GateService extends AccessibilityService {
         } else {
             String shut = Rules.sinkShut(this);
             if (shut != null) {
-                GateLog.add(this, GateLog.ESCAPE, Ui.label(this, pkg), null, 0);
+                if (entry) GateLog.add(this, GateLog.ESCAPE, Ui.label(this, pkg), null, 0);
+                Diag.log(this, "Blocked " + pkg + ": feeds shut");
                 showGate(GateActivity.KIND_LOCKED, pkg, null, null, Ui.label(this, pkg) + " is shut.", shut);
                 return;
             }
+            Diag.log(this, "Gate screen for " + pkg + ": wait and give a reason");
             showGate(GateActivity.KIND_WAIT, pkg, null, null, null, null);
         }
     }
@@ -529,29 +538,73 @@ public class GateService extends AccessibilityService {
     }
 
     void showRule(String rule) {
-        long now = SystemClock.uptimeMillis();
-        String key = "rule:" + rule;
-        if (key.equals(lastGateKey) && now - lastGateAt < 3000) return;
-        lastGateKey = key;
-        lastGateAt = now;
         Class<?> target = Rules.NIGHT.equals(rule) ? NightActivity.class
                 : Rules.MORNING.equals(rule) ? MorningActivity.class : CooldownActivity.class;
         Intent i = new Intent(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        launch(i, "rule:" + rule);
+    }
+
+    /**
+     * Shows a Gate screen and then checks that it really came up. Duplicates within half a second
+     * are dropped. If the blocked app is still on top 1.5 s later, Gate tries twice more, then sends
+     * you Home. An accessibility service may start activities from the background (Android exempts
+     * apps the system has bound as an accessibility service), but the launch can still fail or be
+     * covered, so it is checked every time.
+     */
+    private void launch(Intent i, String key) {
+        long now = SystemClock.uptimeMillis();
+        if (key.equals(lastGateKey) && now - lastGateAt < 500) return;
+        lastGateKey = key;
+        lastGateAt = now;
+        lastScreen = i;
+        screenTries = 0;
+        start(i, key);
+    }
+
+    private void start(Intent i, String key) {
         try {
             startActivity(i);
+            Diag.log(this, "Gate screen requested: " + key);
         } catch (Throwable t) {
-            Diag.e(this, "show " + rule, t);
+            Diag.e(this, "show Gate screen " + key, t);
         }
+        handler.removeCallbacks(verifyTask);
+        handler.postDelayed(verifyTask, 1500);
+    }
+
+    private void enforceAgain(String why) {
+        if (lastScreen == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastGateAt < 800) return;
+        lastGateAt = now;
+        Diag.log(this, "Re-showing Gate over " + blockedPkg + " (" + why + ")");
+        start(lastScreen, "again");
+    }
+
+    private void verifyBlocked() {
+        String p = blockedPkg;
+        if (p == null || lastScreen == null) return;
+        String top = topPkg();
+        if (top == null || !top.equals(p)) {
+            if (getPackageName().equals(top)) Diag.log(this, "Gate screen is showing over " + p);
+            return;
+        }
+        screenTries++;
+        Diag.log(this, "Gate screen did not appear over " + p + " (try " + screenTries + ")");
+        if (screenTries <= 2) {
+            start(lastScreen, "retry");
+            return;
+        }
+        Diag.log(this, "Fail-safe: sent Home from " + p);
+        performGlobalAction(GLOBAL_ACTION_HOME);
+        screenTries = 0;
     }
 
     private void showGate(String kind, String pkg, String site, String address,
                           String headline, String detail) {
         String key = site != null ? "site:" + site : pkg;
-        long now = SystemClock.uptimeMillis();
-        if (key.equals(lastGateKey) && now - lastGateAt < 1500) return;
-        lastGateKey = key;
-        lastGateAt = now;
+        if (site == null) blockedPkg = pkg;
         Intent i = new Intent(this, GateActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                         | Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -563,10 +616,6 @@ public class GateService extends AccessibilityService {
                 .putExtra(GateActivity.EXTRA_ADDRESS, address)
                 .putExtra(GateActivity.EXTRA_HEADLINE, headline)
                 .putExtra(GateActivity.EXTRA_DETAIL, detail);
-        try {
-            startActivity(i);
-        } catch (Throwable t) {
-            Diag.e(this, "show gate for " + key, t);
-        }
+        launch(i, key);
     }
 }

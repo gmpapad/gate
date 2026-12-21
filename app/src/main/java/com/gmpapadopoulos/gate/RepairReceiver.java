@@ -19,7 +19,11 @@ public class RepairReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context c, Intent i) {
+        Diag.log(c, "Repair alarm: " + (i == null ? "?" : i.getAction()));
         Keeper.repair(c);
+        Gray.apply(c, Rules.grayWanted(c));   // on in its hours, the original colours back after
+        Quiet.apply(c, Quiet.wanted(c));
+        Keeper.watch(c);
         arm(c);
     }
 

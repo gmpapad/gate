@@ -72,8 +72,7 @@ final class Keeper {
                 @Override
                 public void onChange(boolean selfChange) {
                     repair(c);
-                    GateService g = GateService.instance;
-                    if (g != null) g.enforceGrayNow();
+                    Gray.apply(c, Rules.grayWanted(c));
                 }
             };
             ContentResolver cr = c.getContentResolver();

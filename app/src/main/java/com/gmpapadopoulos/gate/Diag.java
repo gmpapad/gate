@@ -37,7 +37,7 @@ final class Diag {
     }
 
     static void e(Context c, String where, Throwable t) {
-        log(c, where + ": " + t);
+        log(c, "FAILED " + where + ": " + t);
     }
 
     static synchronized List<String> tail(Context c, int n) {

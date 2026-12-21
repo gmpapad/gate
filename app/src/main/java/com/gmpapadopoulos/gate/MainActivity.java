@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
                 14, false, true));
         col.addView(ruleSwitch("Night lock, 03:00 to 07:00 (150 typed words to unlock)", "nightOn",
                 () -> !Rules.nightWindow()));
-        col.addView(ruleSwitch("Morning ritual: write 200 words, 7 minutes in Calm", "morningOn",
+        col.addView(ruleSwitch("Morning ritual: write 120 words, sit for 7 minutes", "morningOn",
                 () -> !Rules.morningActive(this)));
         col.addView(ruleSwitch("Loop detector: 3-minute break after rapid app hopping", "loopOn",
                 () -> !Rules.cooldownActive(this)));

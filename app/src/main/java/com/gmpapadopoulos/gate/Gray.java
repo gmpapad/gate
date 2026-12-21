@@ -74,6 +74,10 @@ final class Gray {
             Result r = step(want, s, on, mode);
             if (r.setMode != null) Settings.Secure.putInt(cr, MODE, r.setMode);
             if (r.setEnabled != null) Settings.Secure.putInt(cr, ENABLED, r.setEnabled);
+            if (r.setMode != null || r.setEnabled != null) {
+                Diag.log(c, (want ? "Grey put back on" : "Original colours restored")
+                        + " (was filter=" + on + ", mode=" + mode + ")");
+            }
             st.edit().putBoolean("grayByGate", r.next.ours)
                     .putInt("grayPrevOn", r.next.prevOn)
                     .putInt("grayPrevMode", r.next.prevMode).apply();

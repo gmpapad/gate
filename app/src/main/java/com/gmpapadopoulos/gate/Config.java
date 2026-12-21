@@ -65,8 +65,7 @@ final class Config {
             "com.google.android.calculator", "com.x8bit.bitwarden", "com.onepassword.android",
             "com.google.android.apps.nexuslauncher", "com.android.launcher3",
             "com.android.emergency", "com.google.android.apps.safetyhub",
-            "com.google.android.apps.photos", "com.android.camera2",
-            "com.calm.android", "com.calm.evexia", "com.getsomeheadspace.android"));
+            "com.google.android.apps.photos", "com.android.camera2"));
 
     /** Buttons on the break screen: label, then the first installed package wins. */
     static final String[][] QUICK = {
