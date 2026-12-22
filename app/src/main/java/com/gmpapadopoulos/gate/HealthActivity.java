@@ -52,14 +52,14 @@ public class HealthActivity extends Activity {
         col.addView(dnd);
         Button testGrey = Ui.secondary(this, "Test grey for 10 seconds");
         testGrey.setOnClickListener(v -> {
-            if (!Gray.canWrite(this)) {
-                Toast.makeText(this, "No grey permission. Run the adb command once.", Toast.LENGTH_LONG).show();
+            if (!Gray.possible(this)) {
+                Toast.makeText(this, "Allow Do Not Disturb access first, with the button above.", Toast.LENGTH_LONG).show();
                 return;
             }
             Gray.apply(this, true);
             refreshAll();
             exitHandler.postDelayed(() -> {
-                if (!(Config.get(this).grayOn && Rules.grayWindow())) Gray.apply(this, false);
+                if (!Rules.grayWanted(this)) Gray.apply(this, false);
                 refreshAll();
             }, 10_000);
         });
@@ -70,10 +70,7 @@ public class HealthActivity extends Activity {
 
         col.addView(Ui.header(this, "What Gate sees right now"));
         col.addView(Ui.text(this,
-                "To test the WhatsApp gate: ask someone on your list to message you and leave the "
-                        + "notification showing. Come back here and refresh. You should see their name and "
-                        + "ON YOUR LIST, and \"it opens\". With nothing showing, you should see \"the gate "
-                        + "screen\". Open WhatsApp from its icon in both cases to confirm.",
+                "Used only during study focus: who has written, and whether that would open the app.",
                 14, false, true));
         seen = Ui.text(this, "", 15, false, false);
         seen.setTypeface(Typeface.MONOSPACE);
@@ -240,8 +237,8 @@ public class HealthActivity extends Activity {
         }
         boolean yes = Config.get(this).isPerson(n);
         nameResult.setText(yes
-                ? "Yes. A chat with this name opens WhatsApp."
-                : "No. This name isn't on your list, so it wouldn't open WhatsApp on its own."
+                ? "Yes. During study focus, a message from this name opens WhatsApp."
+                : "No. This name isn't on your list, so WhatsApp stays shut during study focus."
                 + (Config.get(this).people.isEmpty() ? " Your list is empty." : ""));
     }
 
@@ -256,8 +253,9 @@ public class HealthActivity extends Activity {
                 return "DEGRADED: something failed recently. See the log below.";
             }
         }
-        boolean greyBroken = Config.get(this).grayOn && !Gray.canWrite(this);
-        if (greyBroken) return "DEGRADED: blocking works, but grey can't be enforced (adb permission missing).";
+        if (Config.get(this).grayOn && !Gray.possible(this)) {
+            return "DEGRADED: blocking works, but grey can't. Allow Do Not Disturb access below.";
+        }
         return "WORKING normally.";
     }
 
@@ -266,8 +264,9 @@ public class HealthActivity extends Activity {
         sb.append(overall()).append("\n\n");
         sb.append(line(a11yState(), "Gate service (sees which app opens)"));
         sb.append(line(notifState(), "Notification access (sees who wrote)"));
-        sb.append(line(Gray.canWrite(this) ? "OK" : "OFF", "Grey screen permission"
-                + (Gray.canWrite(this) ? "" : " (needs the adb command once)")));
+        sb.append(line(GrayMode.state(this), "Grey through Android's Modes (no computer needed)"));
+        sb.append(line(Gray.canWrite(this) ? "OK" : "OFF", "Grey through the adb permission (optional extra, "
+                + "also lets Gate switch itself back on)"));
         sb.append(line(Gray.ours(this) ? "ON" : "off", "Grey screen switched on by Gate right now"));
         sb.append(line(Rules.grayWanted(this) ? "YES" : "no", "Grey should be on now (23:00 to 08:30)"));
         sb.append("     Grey setting now: filter=" + Settings.Secure.getInt(getContentResolver(),
@@ -288,6 +287,8 @@ public class HealthActivity extends Activity {
         } catch (Throwable ignored) {
         }
         sb.append(line(admin ? "OK" : "OFF", "Uninstall protection"));
+        sb.append(line(KeepLink.installed(this) ? "OK" : "MISSING", "Google Keep"));
+        sb.append(line("v" + versionName(), "Gate version, Android " + android.os.Build.VERSION.RELEASE));
         long cd = Rules.cooldownLeft(this);
         sb.append(line(cd > 0 ? "ON" : "off", "Break after rapid use" + (cd > 0 ? ", " + (cd / 1000) + " s left" : "")));
         long ago = GateService.lastFgAt == 0 ? -1 : (System.currentTimeMillis() - GateService.lastFgAt) / 1000;
@@ -297,6 +298,14 @@ public class HealthActivity extends Activity {
                 .append(GateService.lastAddress.isEmpty() ? "none yet"
                         : detailed ? GateService.lastAddress : Config.cleanSite(GateService.lastAddress));
         return sb.toString();
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
     }
 
     private static String line(String state, String text) {

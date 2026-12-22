@@ -25,6 +25,7 @@ public class CooldownActivity extends Activity {
         public void run() {
             long left = Rules.cooldownUntil(CooldownActivity.this) - System.currentTimeMillis();
             if (left <= 0) {
+                finish(); // the break is over, nothing left to hold you here
                 timer.setText("00:00");
                 done.setText("Done");
                 return;
@@ -39,10 +40,10 @@ public class CooldownActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         LinearLayout col = Ui.column(this);
-        col.addView(Ui.text(this, "Loop spotted.", 28, true, false));
+        col.addView(Ui.text(this, "Short break.", 28, true, false));
         col.addView(Ui.text(this,
-                "You've been jumping between the same apps for the last minute. The phone takes a "
-                        + Rules.COOLDOWN_MIN + "-minute break. These stay open meanwhile:",
+                Rules.st(this).getString("cdWhy", "A lot of openings in a short time.") + " The phone takes a "
+                        + Rules.COOLDOWN_MIN + " minute break. These stay open meanwhile:",
                 16, false, false));
         timer = Ui.text(this, "", 44, true, false);
         col.addView(timer, Ui.lp(this, 12));
@@ -77,9 +78,15 @@ public class CooldownActivity extends Activity {
             String t = note.getText().toString().trim();
             if (t.isEmpty()) return;
             GateLog.add(this, GateLog.LOOP_NOTE, "Loop", t, 0);
-            Notes.add(this, "Break after a loop", t);
+            boolean ok = Notes.add(this, "Break", t);
+            if (!ok) {
+                Toast.makeText(this, "Couldn't save. Try again.", Toast.LENGTH_LONG).show();
+                return;
+            }
             note.setText("");
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+            if (!KeepLink.auto(this) || !KeepLink.sendNew(this)) {
+                Toast.makeText(this, "Saved in Gate", Toast.LENGTH_SHORT).show();
+            }
         });
         col.addView(save);
 

@@ -172,25 +172,19 @@ final class Rules {
         return null;
     }
 
-    /** One visit to a messaging app lasts this long, then the app closes. */
-    static final long VISIT_MS = 3 * 60_000L;
-    /** After a visit the app stays shut for this long. Calls still ring through. */
-    static final long VISIT_LOCK_MS = 10 * 60_000L;
     /** Waiting time before settings open inside the protected hours, and how long they stay open. */
     static final long SETTINGS_WAIT_MS = 10 * 60_000L;
     static final long SETTINGS_OPEN_MS = 5 * 60_000L;
 
-    /** Late evening, night, morning ritual hours, or a break: Gate guards itself. */
     // ---- Study focus: feeds and videos shut, messages only when someone writes or calls, quiet on.
 
-    static final long FOCUS_MS = 50 * 60_000L;
-
-    static void startFocus(Context c) {
+    static void startFocus(Context c, int minutes) {
         long now = System.currentTimeMillis();
+        long ms = minutes * 60_000L;
         st(c).edit().putLong("focMark", android.os.SystemClock.elapsedRealtime())
-                .putInt("focBoot", bootCount(c)).putLong("focWall", now + FOCUS_MS).apply();
-        markEscape(c, FOCUS_MS);
-        GateLog.add(c, GateLog.FOCUS, "Study focus", null, 50);
+                .putInt("focBoot", bootCount(c)).putLong("focDur", ms).putLong("focWall", now + ms).apply();
+        markEscape(c, ms);
+        GateLog.add(c, GateLog.FOCUS, "Study focus", null, minutes);
     }
 
     static long focusLeft(Context c) {
@@ -198,7 +192,7 @@ final class Rules {
         android.content.SharedPreferences p = st(c);
         if (p.getLong("focWall", 0) == 0) return 0;
         return Timed.remaining(p.getInt("focBoot", -2) == bootCount(c), p.getLong("focMark", 0),
-                FOCUS_MS, android.os.SystemClock.elapsedRealtime(),
+                p.getLong("focDur", 50 * 60_000L), android.os.SystemClock.elapsedRealtime(),
                 p.getLong("focWall", 0), System.currentTimeMillis());
     }
 
@@ -212,6 +206,7 @@ final class Rules {
         return t.getHour() * 60 + t.getMinute();
     }
 
+    /** Late evening, night, early morning, or a break: Gate guards itself. */
     static boolean protectedNow(Context c) {
         return grayWindow() || nightWindow() || cooldownActive(c);
     }
@@ -224,21 +219,67 @@ final class Rules {
         }
     }
 
-    /**
-     * A visit ends: that app's messages so far count as seen, and every messaging app shuts for
-     * 10 minutes together, so hopping from WhatsApp to Messenger gets no extra time. The attention
-     * sinks shut with them, so the craving can't move on to Instagram instead.
-     */
-    static void markVisitEnd(Context c, String pkg, long now) {
-        android.content.SharedPreferences.Editor e = st(c).edit().putLong("visitEnd_" + pkg, now);
-        long mark = android.os.SystemClock.elapsedRealtime();
-        int boot = bootCount(c);
-        for (String m : Config.MESSAGING) {
-            e.putLong("lockMark_" + m, mark).putInt("lockBoot_" + m, boot)
-                    .putLong("lockWall_" + m, now + VISIT_LOCK_MS);
+    /** Leaving a messaging app: what was waiting there counts as read. Used by study focus. */
+    static void markMessagesSeen(Context c, String pkg) {
+        st(c).edit().putLong("visitEnd_" + pkg, System.currentTimeMillis()).apply();
+    }
+
+    // ---- Travel mode: 24 hours at a time, 4 times a month, at most 2 in any 14 days.
+
+    static final int TRAVEL_PER_MONTH = 4;
+    static final int TRAVEL_PER_14_DAYS = 2;
+
+    static long travelUntil(Context c) {
+        return st(c).getLong("travelUntil", 0);
+    }
+
+    /** Null when travel mode can start on this day, otherwise why it can't. days = earlier uses. */
+    static String travelBlocked(String days, LocalDate day) {
+        int month = 0;
+        int recent = 0;
+        LocalDate oldestRecent = null;
+        for (String d : days.split(",")) {
+            if (d.isEmpty()) continue;
+            LocalDate u = LocalDate.parse(d);
+            if (u.getYear() == day.getYear() && u.getMonth() == day.getMonth()) month++;
+            if (u.isAfter(day.minusDays(14)) && !u.isAfter(day)) {
+                recent++;
+                if (oldestRecent == null || u.isBefore(oldestRecent)) oldestRecent = u;
+            }
         }
-        e.apply();
-        markEscape(c, VISIT_LOCK_MS);
+        if (recent >= TRAVEL_PER_14_DAYS) {
+            return "Used twice in the last 14 days. Free again on " + oldestRecent.plusDays(14) + ".";
+        }
+        if (month >= TRAVEL_PER_MONTH) return "Used 4 times this month. Free again next month.";
+        return null;
+    }
+
+    static String travelBlocked(Context c) {
+        return travelBlocked(st(c).getString("travelDays", ""), LocalDate.now());
+    }
+
+    static void startTravel(Context c) {
+        String days = st(c).getString("travelDays", "");
+        st(c).edit().putString("travelDays", days.isEmpty() ? today() : days + "," + today())
+                .putLong("travelUntil", System.currentTimeMillis() + 24 * 3600_000L).apply();
+    }
+
+    static void endTravel(Context c) {
+        st(c).edit().putLong("travelUntil", 0).apply();
+    }
+
+    // ---- The 30 minute pause: twice a day.
+
+    static final int PAUSES_PER_DAY = 2;
+
+    static int pausesLeft(Context c) {
+        SharedPreferences p = st(c);
+        return Math.max(0, PAUSES_PER_DAY - (today().equals(p.getString("pauseDay", "")) ? p.getInt("pauseUsed", 0) : 0));
+    }
+
+    static void usePause(Context c) {
+        int used = PAUSES_PER_DAY - pausesLeft(c);
+        st(c).edit().putString("pauseDay", today()).putInt("pauseUsed", used + 1).apply();
     }
 
     // ---- Messaging: open freely, but a 4th open within 10 minutes shuts that app for 20.
@@ -269,6 +310,12 @@ final class Rules {
         return true;
     }
 
+    static int messagingOpens(Context c, String pkg) {
+        SharedPreferences p = st(c);
+        return p.getInt("opensBoot", -2) != bootCount(c) ? 0
+                : recentOpens(p.getString("opens_" + pkg, ""), android.os.SystemClock.elapsedRealtime());
+    }
+
     static void lockMessaging(Context c, String pkg) {
         long now = System.currentTimeMillis();
         st(c).edit().putLong("mlMark_" + pkg, android.os.SystemClock.elapsedRealtime())
@@ -286,8 +333,6 @@ final class Rules {
     }
 
     // ---- Escape lock: when one exit closes, the others close with it.
-
-    static final long ESCAPE_MS = 10 * 60_000L;
 
     /** Shut the attention sinks for this long, unless they're already shut for longer. */
     static void markEscape(Context c, long ms) {
@@ -309,8 +354,13 @@ final class Rules {
     /** Why an attention sink is shut right now, or null when its usual gate applies. */
     static String sinkShut(Context c) {
         if (emergencyActive(c)) return null;
-        long left = escapeLeft(c);
-        return sinkReason(left, protectedNow(c));
+        long foc = focusLeft(c);
+        if (foc > 0) return "Study focus, " + minutes(foc) + " more min.";
+        return sinkReason(escapeLeft(c), grayWindow());
+    }
+
+    static long minutes(long ms) {
+        return (ms + 59_999) / 60_000;
     }
 
     static String sinkReason(long escapeLeftMs, boolean protectedHours) {
@@ -320,56 +370,6 @@ final class Rules {
             return "Messages are shut for a while, so the other exits are shut too, for " + min + " more min.";
         }
         return null;
-    }
-
-    // ---- Writing first: a few deliberate visits a day without anyone having written.
-
-    static final int WRITE_FIRST_PER_DAY = 3;
-
-    static int writeFirstLeft(Context c) {
-        if (protectedNow(c) || focusLeft(c) > 0) return 0;
-        int used = today().equals(st(c).getString("wfDay", "")) ? st(c).getInt("wfUsed", 0) : 0;
-        return Math.max(0, WRITE_FIRST_PER_DAY - used);
-    }
-
-    static void useWriteFirst(Context c) {
-        int used = today().equals(st(c).getString("wfDay", "")) ? st(c).getInt("wfUsed", 0) : 0;
-        st(c).edit().putString("wfDay", today()).putInt("wfUsed", used + 1).apply();
-    }
-
-    /** Milliseconds this messaging app stays shut after a visit. */
-    static long visitLockLeft(Context c, String pkg) {
-        android.content.SharedPreferences p = st(c);
-        return Timed.remaining(p.getInt("lockBoot_" + pkg, -2) == bootCount(c),
-                p.getLong("lockMark_" + pkg, 0), VISIT_LOCK_MS,
-                android.os.SystemClock.elapsedRealtime(),
-                p.getLong("lockWall_" + pkg, 0), System.currentTimeMillis());
-    }
-
-    // The visit in progress is saved, so a restart of Gate can't make it vanish.
-    static void saveVisit(Context c, String pkg, long leftMs) {
-        long now = System.currentTimeMillis();
-        st(c).edit().putString("visitPkg", pkg)
-                .putLong("visitMark", android.os.SystemClock.elapsedRealtime())
-                .putInt("visitBoot", bootCount(c))
-                .putLong("visitWall", now + leftMs)
-                .putLong("visitDur", leftMs).apply();
-    }
-
-    static void clearVisit(Context c) {
-        st(c).edit().remove("visitPkg").apply();
-    }
-
-    /** {package, millisecondsLeft} of a visit saved before a restart, or null. */
-    static Object[] restoreVisit(Context c) {
-        android.content.SharedPreferences p = st(c);
-        String pkg = p.getString("visitPkg", null);
-        if (pkg == null) return null;
-        long left = Timed.remaining(p.getInt("visitBoot", -2) == bootCount(c),
-                p.getLong("visitMark", 0), p.getLong("visitDur", 0),
-                android.os.SystemClock.elapsedRealtime(),
-                p.getLong("visitWall", 0), System.currentTimeMillis());
-        return new Object[]{pkg, left};
     }
 
     // Emergency exit: Gate's rules are off until this time. Always logged.
@@ -384,11 +384,9 @@ final class Rules {
         android.content.SharedPreferences.Editor e = st(c).edit();
         e.putLong("emergencyUntil", now + EMERGENCY_MS);
         e.putLong("cooldownUntil", 0).putLong("cdWall", 0);
-        for (String m : Config.MESSAGING) e.putLong("lockWall_" + m, 0).putLong("lockMark_" + m, 0);
         e.putLong("escWall", 0).putLong("escDur", 0).putLong("focWall", 0);
         for (String m : Config.MESSAGING) e.putLong("mlWall_" + m, 0).putLong("mlMark_" + m, 0);
-        e.putString("nightOverride", today());
-        e.putString("morningDone", today());
+        // The night lock and the morning ritual are only paused with the rest. They come back after.
         e.putLong("setOpenAt", now).putLong("setOpenUntil", now + SETTINGS_OPEN_MS);
         e.apply();
         GateLog.add(c, GateLog.EMERGENCY, "Emergency exit", null, 30);
@@ -436,8 +434,9 @@ final class Rules {
         st(c).edit().putString("skipWeek", weekKey()).putString("morningDone", today()).apply();
     }
 
-    static void startCooldown(Context c) {
-        st(c).edit().putLong("cdMark", android.os.SystemClock.elapsedRealtime())
+    /** why: a short line for the break screen. */
+    static void startCooldown(Context c, String why) {
+        st(c).edit().putString("cdWhy", why).putLong("cdMark", android.os.SystemClock.elapsedRealtime())
                 .putInt("cdBoot", bootCount(c))
                 .putLong("cdWall", System.currentTimeMillis() + COOLDOWN_MS).apply();
     }

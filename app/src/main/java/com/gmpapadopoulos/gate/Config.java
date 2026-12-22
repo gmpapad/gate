@@ -65,13 +65,15 @@ final class Config {
             "com.google.android.calculator", "com.x8bit.bitwarden", "com.onepassword.android",
             "com.google.android.apps.nexuslauncher", "com.android.launcher3",
             "com.android.emergency", "com.google.android.apps.safetyhub",
-            "com.google.android.apps.photos", "com.android.camera2"));
+            "com.google.android.apps.photos", "com.android.camera2",
+            "com.google.android.keep"));
 
     /** Buttons on the break screen: label, then the first installed package wins. */
     static final String[][] QUICK = {
             {"Phone", "com.google.android.dialer", "com.android.dialer"},
             {"Camera", "com.google.android.GoogleCamera", "com.android.camera2"},
             {"Maps", "com.google.android.apps.maps"},
+            {"Keep", "com.google.android.keep"},
     };
 
     /** Windows from these don't count as leaving the app you were in (share sheets, pickers, keyboard). */
@@ -88,7 +90,9 @@ final class Config {
         List<String> sites;
         int threshold;
         int waitSec;
-        boolean travel;
+        boolean tabsOn;
+        boolean nudgeOn;
+        boolean keepOn;
         long pauseUntil;
         boolean nightOn;
         boolean morningOn;
@@ -155,7 +159,9 @@ final class Config {
         }
         s.threshold = Math.max(2, p.getInt("threshold", 10));
         s.waitSec = Math.max(3, p.getInt("wait", 15));
-        s.travel = p.getBoolean("travel", false);
+        s.tabsOn = p.getBoolean("tabsOn", true);
+        s.nudgeOn = p.getBoolean("nudgeOn", true);
+        s.keepOn = p.getBoolean("keepOn", true);
         s.pauseUntil = p.getLong("pauseUntil", 0);
         s.nightOn = p.getBoolean("nightOn", true);
         s.morningOn = p.getBoolean("morningOn", true);
@@ -252,11 +258,6 @@ final class Config {
                 .putInt("threshold", threshold)
                 .putInt("wait", waitSec)
                 .apply();
-        cache = null;
-    }
-
-    static void setTravel(Context c, boolean on) {
-        sp(c).edit().putBoolean("travel", on).apply();
         cache = null;
     }
 

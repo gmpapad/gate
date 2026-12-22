@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private EditText sites;
     private EditText waitSec;
     private Switch travel;
+    private TextView travelInfo;
     private Button pauseBtn;
     private EditText docUrl;
     private EditText osUrl;
@@ -97,8 +98,12 @@ public class MainActivity extends Activity {
                 () -> !Rules.nightWindow()));
         col.addView(ruleSwitch("Morning ritual: write 120 words, sit for 7 minutes", "morningOn",
                 () -> !Rules.morningActive(this)));
-        col.addView(ruleSwitch("Loop detector: 3-minute break after rapid app hopping", "loopOn",
+        col.addView(ruleSwitch("Rapid use: 5 openings in 3 minutes start a 3 minute break", "loopOn",
                 () -> !Rules.cooldownActive(this)));
+        col.addView(ruleSwitch("Browser pace: 10 new tabs or sites in a minute start the same break", "tabsOn",
+                () -> !Rules.cooldownActive(this)));
+        col.addView(ruleSwitch("Popups while you're in it, before a limit and on long stays", "nudgeOn",
+                () -> true));
         col.addView(ruleSwitch("Grey screen, 23:00 to 08:30", "grayOn", () -> !Rules.grayWindow()));
         grayStatus = Ui.text(this, "", 13, false, true);
         grayStatus.setTextIsSelectable(true);
@@ -122,18 +127,18 @@ public class MainActivity extends Activity {
         // People
         col.addView(Ui.header(this, "Your people"));
         col.addView(Ui.text(this,
-                "One person per line, spelled the way the name shows in your chat list. WhatsApp and "
-                        + "Messenger open when one of them has written. Calls always ring through.",
+                "One person per line, spelled the way the name shows in your chat list. During study "
+                        + "focus, WhatsApp and Messenger open only when one of them has written.",
                 14, false, true));
         col.addView(Ui.text(this,
                 "WhatsApp and Messenger open freely, up to 3 times in 10 minutes each. The 4th open shuts "
                         + "that app for 20 minutes, and Instagram, YouTube and your other gated apps and sites "
                         + "shut with it. Calls always ring through.",
                 14, false, true), Ui.lp(this, 6));
-        people = Ui.field(this, "Maria, 30 69 1234 5678\nMom", true, false);
+        people = Ui.field(this, "Maria\nMom", true, false);
         people.setText(Config.peopleCombinedRaw(this));
         col.addView(people);
-        col.addView(Ui.text(this, "They also open when a single chat has at least this many new messages:",
+        col.addView(Ui.text(this, "Or when a single chat has at least this many new messages:",
                 14, false, true), Ui.lp(this, 8));
         threshold = Ui.field(this, "10", false, true);
         threshold.setText(String.valueOf(Config.get(this).threshold));
@@ -143,11 +148,11 @@ public class MainActivity extends Activity {
         col.addView(Ui.header(this, "Notes"));
         col.addView(Ui.text(this,
                 "Notes from breaks, the Gate home screen and the morning journal are collected here, "
-                        + "each with the time and where it came from. Gate has no internet access, so it "
-                        + "can't write into Google Docs itself. Instead, one tap copies the new notes and "
-                        + "opens your doc, and you paste at the end.",
+                        + "each with the time and where it came from. With the switch on, each one also "
+                        + "goes to Google Keep: Gate opens Keep's new note and presses Save for you.",
                 14, false, true));
-        col.addView(Ui.text(this, "Link to your notes doc (paste it once):", 14, false, true), Ui.lp(this, 6));
+        col.addView(ruleSwitch("Send every note to Google Keep", "keepOn", () -> true));
+        col.addView(Ui.text(this, "Prefer a Google Doc? Its link, for copy and paste:", 14, false, true), Ui.lp(this, 6));
         docUrl = Ui.field(this, "https://docs.google.com/document/d/...", false, false);
         docUrl.setText(Config.docUrl(this));
         col.addView(docUrl);
@@ -211,11 +216,28 @@ public class MainActivity extends Activity {
         // Modes
         col.addView(Ui.header(this, "Modes"));
         travel = new Switch(this);
-        travel.setText("Travel mode: messaging apps open freely");
+        travel.setText("Travel mode: no message limits for 24 hours");
         travel.setTextSize(15);
-        travel.setChecked(Config.get(this).travel);
-        travel.setOnCheckedChangeListener((b, on) -> Config.setTravel(this, on));
+        travel.setChecked(System.currentTimeMillis() < Rules.travelUntil(this));
+        travel.setOnCheckedChangeListener((b, on) -> {
+            boolean active = System.currentTimeMillis() < Rules.travelUntil(this);
+            if (on == active) return;
+            if (!on) {
+                Rules.endTravel(this);
+            } else {
+                String no = Rules.travelBlocked(this);
+                if (no != null) {
+                    b.setChecked(false);
+                    Toast.makeText(this, no, Toast.LENGTH_LONG).show();
+                } else {
+                    Rules.startTravel(this);
+                }
+            }
+            refresh();
+        });
         col.addView(travel, Ui.lp(this, 4));
+        travelInfo = Ui.text(this, "", 13, false, true);
+        col.addView(travelInfo);
         pauseBtn = Ui.secondary(this, "");
         pauseBtn.setOnClickListener(v -> onPauseClicked());
         col.addView(pauseBtn, Ui.lp(this, 8));
@@ -341,6 +363,9 @@ public class MainActivity extends Activity {
             case "nightOn": return s.nightOn;
             case "morningOn": return s.morningOn;
             case "loopOn": return s.loopOn;
+            case "tabsOn": return s.tabsOn;
+            case "nudgeOn": return s.nudgeOn;
+            case "keepOn": return s.keepOn;
             default: return s.grayOn;
         }
     }
@@ -348,7 +373,7 @@ public class MainActivity extends Activity {
     private void refreshNotesBtn() {
         if (notesBtn == null) return;
         int n = Notes.unsent(this).size();
-        notesBtn.setText(n == 0 ? "Notes" : "Notes (" + n + " new): send to my Google Doc");
+        notesBtn.setText(n == 0 ? "Notes" : "Notes (" + n + " to send)");
     }
 
     private void saveFields() {
@@ -394,7 +419,7 @@ public class MainActivity extends Activity {
             if (!Ui.installed(this, e.getKey())) continue;
             if (sb.length() > 0) sb.append('\n');
             sb.append(Ui.label(this, e.getKey())).append(": ")
-                    .append(e.getValue() == Config.PEOPLE ? "only when someone wrote" : "wait and say why");
+                    .append(e.getValue() == Config.PEOPLE ? "3 opens in 10 minutes" : e.getValue() == Config.ALWAYS ? "always open" : "wait and say why");
         }
         appsSummary.setText(sb.length() == 0 ? "No apps yet." : sb.toString());
 
@@ -403,8 +428,10 @@ public class MainActivity extends Activity {
                 ? "Gate hasn't read a browser address yet. Open a site and come back here to check."
                 : "Last address Gate saw in your browser: " + addr);
 
-        grayStatus.setText(Gray.canWrite(this)
-                ? "Grey screen permission: granted."
+        grayStatus.setText(Gray.possible(this)
+                ? "Grey screen: ready."
+                : android.os.Build.VERSION.SDK_INT >= 35
+                ? "Grey screen: off until you allow Do Not Disturb access for Gate, under Health and test."
                 : "Grey screen needs a one-time permission from a computer. With the phone plugged in "
                         + "and USB debugging on, run:\nadb shell pm grant " + getPackageName()
                         + " android.permission.WRITE_SECURE_SETTINGS");
@@ -412,6 +439,13 @@ public class MainActivity extends Activity {
         boolean admin = dpm != null && dpm.isAdminActive(new ComponentName(this, AdminReceiver.class));
         adminStatus.setText(admin ? "Uninstall protection: on" : "Uninstall protection: off");
 
+        String noTravel = Rules.travelBlocked(this);
+        boolean onTrip = System.currentTimeMillis() < Rules.travelUntil(this);
+        travel.setChecked(onTrip);
+        travelInfo.setText(onTrip ? "On until " + new SimpleDateFormat("EEE HH:mm", Locale.getDefault())
+                .format(new Date(Rules.travelUntil(this))) + "."
+                : noTravel != null ? noTravel
+                : "4 times a month, at most twice in 14 days. Two travel days in a row are fine.");
         refreshPause();
         refreshWeek();
     }
@@ -446,7 +480,9 @@ public class MainActivity extends Activity {
             String until = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(s.pauseUntil));
             pauseBtn.setText("Paused until " + until + ". Tap to resume now.");
         } else {
-            pauseBtn.setText("Pause everything for 30 minutes");
+            int left = Rules.pausesLeft(this);
+            pauseBtn.setText(left > 0 ? "Pause for 30 minutes (" + left + " left today)"
+                    : "Both pauses for today are used");
         }
     }
 
@@ -457,10 +493,12 @@ public class MainActivity extends Activity {
             refreshPause();
             return;
         }
+        if (Rules.pausesLeft(this) == 0) return;
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("Pause Gate for 30 minutes?")
-                .setMessage("Apps and sites open freely until then. WhatsApp and Messenger keep their visit rules, and the night lock and the morning ritual stay on. For a real emergency use Health and test.")
+                .setMessage("Apps and sites open freely until then. WhatsApp and Messenger keep their limits, and the night lock and the morning ritual stay on. For a real emergency use Health and test.")
                 .setPositiveButton("Pause", (di, w) -> {
+                    Rules.usePause(this);
                     Config.setPauseUntil(this, System.currentTimeMillis() + 30 * 60_000L);
                     GateLog.add(this, GateLog.PAUSED, "Gate", null, 30);
                     refreshPause();
@@ -493,6 +531,7 @@ public class MainActivity extends Activity {
         long from = System.currentTimeMillis() - 7L * 24 * 3600_000L;
         List<JSONObject> events = GateLog.since(this, from);
         int back = 0, opened = 0, through = 0, timeupDone = 0, extended = 0, paused = 0;
+        int nudges = 0, nudgesClosed = 0, focus = 0;
         int loops = 0, nightOverrides = 0, mornings = 0, skips = 0;
         Map<String, Integer> openReasons = new HashMap<>();
         Map<String, Integer> openTargets = new HashMap<>();
@@ -521,6 +560,15 @@ public class MainActivity extends Activity {
                 case GateLog.PAUSED:
                     paused++;
                     break;
+                case GateLog.NUDGE:
+                    nudges++;
+                    break;
+                case GateLog.NUDGE_CLOSED:
+                    nudgesClosed++;
+                    break;
+                case GateLog.FOCUS:
+                    focus += o.optInt("m");
+                    break;
                 case GateLog.LOOP:
                     loops++;
                     break;
@@ -542,7 +590,6 @@ public class MainActivity extends Activity {
         } else {
             StringBuilder sb = new StringBuilder();
             sb.append("Turned back at the gate: ").append(back);
-            sb.append("\nLet through because someone wrote or called: ").append(through);
             sb.append("\nOpened anyway: ").append(opened);
             if (opened > 0) {
                 sb.append("\n    most often for: ").append(top(openReasons));
@@ -554,7 +601,9 @@ public class MainActivity extends Activity {
             if (paused > 0) sb.append("\nPaused: ").append(paused);
             sb.append("\nMorning rituals done: ").append(mornings);
             if (skips > 0) sb.append(" (plus ").append(skips).append(" skipped)");
-            sb.append("\nLoops caught: ").append(loops);
+            sb.append("\nBreaks and shut messages: ").append(loops);
+            sb.append("\nPopups: ").append(nudges).append(", closed it ").append(nudgesClosed).append(" times");
+            sb.append("\nStudy focus: ").append(focus).append(" minutes");
             sb.append("\nNight lock opened early: ").append(nightOverrides);
             weekText.setText(sb.toString());
         }
@@ -580,7 +629,9 @@ public class MainActivity extends Activity {
                 case GateLog.EMERGENCY: what = "Emergency exit used"; break;
                 case GateLog.ESCAPE: what = "Tried another exit"; break;
                 case GateLog.FOCUS: what = "Study focus started"; break;
-                case GateLog.WRITE_FIRST: what = "Wrote first"; break;
+                case GateLog.NUDGE: what = "Popup"; break;
+                case GateLog.NUDGE_CLOSED: what = "Closed it after a popup"; break;
+                case GateLog.RECENTS: continue;
                 default: what = k;
             }
             StringBuilder l = new StringBuilder();

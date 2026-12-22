@@ -12,7 +12,6 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -84,8 +83,12 @@ public class HomeActivity extends Activity {
         saveCap.setOnClickListener(v -> {
             String t = capture.getText().toString().trim();
             if (t.isEmpty()) return;
-            addCapture(t);
+            if (!Notes.add(this, "Capture", t)) {
+                android.widget.Toast.makeText(this, "Couldn't save. Try again.", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
             capture.setText("");
+            if (KeepLink.auto(this)) KeepLink.sendNew(this);
             refreshInbox();
         });
         inbox = Ui.secondary(this, "");
@@ -94,8 +97,8 @@ public class HomeActivity extends Activity {
         capRow.addView(inbox, new LinearLayout.LayoutParams(0, -2, 1f));
         col.addView(capRow);
 
-        // People
-        col.addView(Ui.header(this, "People"));
+        // Basics
+        col.addView(Ui.header(this, "Basics"));
         vipRow = new LinearLayout(this);
         vipRow.setOrientation(LinearLayout.HORIZONTAL);
         col.addView(vipRow);
@@ -148,7 +151,7 @@ public class HomeActivity extends Activity {
         String s;
         if (Rules.nightActive(this)) s = "Night lock until 07:00.";
         else if (Rules.morningActive(this)) s = "Morning ritual waiting. Tap here to start.";
-        else if (Rules.cooldownActive(this)) s = "Short break after a loop.";
+        else if (Rules.cooldownActive(this)) s = "Short break, " + Rules.minutes(Rules.cooldownLeft(this)) + " min left.";
         else if (Config.get(this).grayOn && Rules.grayWindow()) s = "Wind-down. Grey until 08:30.";
         else s = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
         status.setText(s);
@@ -175,7 +178,7 @@ public class HomeActivity extends Activity {
                     @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                     @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
                     @Override public void afterTextChanged(Editable s) {
-                        st.edit().putString(key, s.toString()).apply();
+                        st.edit().putString(key, s.toString()).putString("pDay", Rules.today()).apply();
                     }
                 });
                 todayBox.addView(e);
@@ -192,18 +195,15 @@ public class HomeActivity extends Activity {
                     + " min left. Feeds shut, messages only when someone writes or calls.", 15, true, false),
                     Ui.lp(this, 8));
         } else {
-            Button focus = Ui.primary(this, "Start study focus (50 min)");
+            Button focus = Ui.primary(this, "Start study focus");
             focus.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
-                    .setTitle("50 minutes of focus?")
+                    .setTitle("How long can you hold it?")
                     .setMessage("Instagram, YouTube and your other gated apps and sites shut. WhatsApp and "
-                            + "Messenger open only if someone writes or calls. Do Not Disturb lets starred "
+                            + "Messenger open only if someone on your list writes, or anyone calls. Do Not Disturb lets starred "
                             + "contacts, priority chats and repeat callers through. It can't be ended early, "
                             + "except with the emergency exit.")
-                    .setPositiveButton("Start", (d, w) -> {
-                        Rules.startFocus(this);
-                        Quiet.apply(this, true);
-                        refreshToday();
-                    })
+                    .setPositiveButton("50 min", (d, w) -> focus(50))
+                    .setNeutralButton("25 min", (d, w) -> focus(25))
                     .setNegativeButton("Not now", null).show());
             todayBox.addView(focus, Ui.lp(this, 8));
         }
@@ -212,6 +212,12 @@ public class HomeActivity extends Activity {
             openOs.setOnClickListener(v -> Chats.openOs(this));
             todayBox.addView(openOs, Ui.lp(this, 6));
         }
+    }
+
+    private void focus(int minutes) {
+        Rules.startFocus(this, minutes);
+        Quiet.apply(this, true);
+        refreshToday();
     }
 
     private void refreshVips() {
@@ -234,10 +240,6 @@ public class HomeActivity extends Activity {
             });
             vipRow.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         }
-    }
-
-    private void openChat(String digits) {
-        Chats.openWhatsApp(this, "com.whatsapp", digits);
     }
 
     private volatile boolean appsLoading;
@@ -304,21 +306,12 @@ public class HomeActivity extends Activity {
 
     // Capture inbox: notes go to the shared notes log, with a timestamp.
 
-    private void addCapture(String t) {
-        Notes.add(this, "Capture", t);
-    }
-
     private void refreshInbox() {
         int n = Notes.unsent(this).size();
-        inbox.setText(n == 0 ? "Notes" : "Notes (" + n + " new)");
+        inbox.setText(n == 0 ? "Notes" : "Notes (" + n + " to send)");
     }
 
     private void showInbox() {
         Notes.showDialog(this, this::refreshInbox);
-    }
-
-    @SuppressWarnings("unused")
-    private static void hide(View v) {
-        v.setVisibility(View.GONE);
     }
 }

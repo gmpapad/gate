@@ -23,8 +23,8 @@ import java.util.List;
 
 /**
  * Every note you write in Gate, in one place, each with a timestamp and the situation it came from.
- * Gate has no internet access, so it can't write into Google Docs by itself. Sending copies the
- * new notes to the clipboard and opens your doc, and you paste them at the end.
+ * Gate keeps its own copy and hands new ones to Google Keep (see KeepLink). A Google Doc works too,
+ * by copy and paste, because Gate has no internet access.
  */
 final class Notes {
 
@@ -218,28 +218,22 @@ final class Notes {
             body = "No notes yet. Notes from breaks, your inbox and the morning journal land here, "
                     + "each with the time and where it came from.";
         } else if (fresh.isEmpty()) {
-            body = "Everything is already sent to your doc (" + every.size() + " notes).";
+            body = "Everything is sent (" + every.size() + " notes). Last one:\n\n"
+                    + format(every.subList(every.size() - 1, every.size()));
         } else {
-            body = fresh.size() + " new:\n\n" + format(fresh);
+            body = fresh.size() + " to send:\n\n" + format(fresh);
         }
         AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("Notes").setMessage(body)
                 .setNegativeButton("Close", null);
-        if (!fresh.isEmpty()) {
-            b.setPositiveButton("Send to my Google Doc", (d, w) -> send(a, fresh, onChange));
+        boolean keep = !fresh.isEmpty() && KeepLink.installed(a);
+        boolean doc = !fresh.isEmpty() && !Config.docUrl(a).isEmpty();
+        if (keep) {
+            b.setPositiveButton("Send to Keep", (d, w) -> KeepLink.sendNew(a));
+        } else if (doc) {
+            b.setPositiveButton("Copy and open my Google Doc", (d, w) -> send(a, fresh, onChange));
         }
-        if (!fresh.isEmpty() && Ui.installed(a, "com.google.android.keep")) {
-            b.setNeutralButton("Save to Keep", (d, w) -> {
-                try {
-                    a.startActivity(new android.content.Intent(android.content.Intent.ACTION_SEND)
-                            .setType("text/plain").setPackage("com.google.android.keep")
-                            .putExtra(android.content.Intent.EXTRA_TITLE, "Gate notes")
-                            .putExtra(android.content.Intent.EXTRA_TEXT, format(fresh)));
-                    Rules.st(a).edit().putLong(PREF_SENT, fresh.get(fresh.size() - 1).t).apply();
-                    if (onChange != null) onChange.run();
-                } catch (Throwable t) {
-                    Toast.makeText(a, "Keep didn't open", Toast.LENGTH_SHORT).show();
-                }
-            });
+        if (keep && doc) {
+            b.setNeutralButton("Google Doc instead", (d, w) -> send(a, fresh, onChange));
         } else if (!every.isEmpty()) {
             b.setNeutralButton("Copy everything", (d, w) -> {
                 copy(a, format(every));

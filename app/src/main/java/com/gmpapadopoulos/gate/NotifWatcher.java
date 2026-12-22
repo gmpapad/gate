@@ -82,6 +82,7 @@ public class NotifWatcher extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         instance = this;
+        Diag.log(this, "Notification reader connected");
         Keeper.watch(this);
         RepairReceiver.arm(this);
     }
@@ -116,6 +117,12 @@ public class NotifWatcher extends NotificationListenerService {
     @Override
     public void onListenerDisconnected() {
         if (instance == this) instance = null;
+        Diag.log(this, "Notification reader disconnected, asking Android to reconnect");
+        try {
+            requestRebind(new android.content.ComponentName(this, NotifWatcher.class));
+        } catch (Throwable t) {
+            Diag.e(this, "reconnect the notification reader", t);
+        }
     }
 
     @Override
@@ -295,10 +302,13 @@ public class NotifWatcher extends NotificationListenerService {
             sb.append(Ui.label(ctx, pkg)).append('\n');
             sb.append(part.length() == 0 ? "   No notifications showing\n" : part.toString());
             if (s.mode(pkg) == Config.PEOPLE) {
-                sb.append(dec.allow ? "   If you opened it now: it opens (" + dec.headline + ")\n"
-                        : "   If you opened it now: the gate screen (" + dec.headline + ")\n");
+                sb.append(dec.allow ? "   During study focus: it opens (" + (redact ? "someone wrote" : dec.headline) + ")\n"
+                        : "   During study focus: it stays shut\n");
+                long left = Rules.messagingLockLeft(ctx, pkg);
+                sb.append(left > 0 ? "   Otherwise: shut for " + Rules.minutes(left) + " more min\n"
+                        : "   Otherwise: opens, up to 3 times in 10 minutes\n");
             } else {
-                sb.append("   Not in \"only when someone wrote\" mode, so no check\n");
+                sb.append("   Not set as a messaging app, so no limits\n");
             }
             sb.append('\n');
         }

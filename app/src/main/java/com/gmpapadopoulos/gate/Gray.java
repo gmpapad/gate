@@ -57,12 +57,18 @@ final class Gray {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** At least one of the two ways to make the screen grey is available. */
+    static boolean possible(Context c) {
+        return canWrite(c) || GrayMode.usable(c);
+    }
+
     static boolean ours(Context c) {
         return Rules.st(c).getBoolean("grayByGate", false);
     }
 
     /** want = true turns grey on (once, remembering the old settings); false puts them back. */
     static void apply(Context c, boolean want) {
+        GrayMode.apply(c, want); // Android 15 and later, no adb needed
         if (!canWrite(c)) return;
         SharedPreferences st = Rules.st(c);
         State s = new State(st.getBoolean("grayByGate", false),

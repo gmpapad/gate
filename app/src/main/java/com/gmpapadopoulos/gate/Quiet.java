@@ -54,6 +54,14 @@ final class Quiet {
                 if (nm.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
                     nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY);
                 }
+            } else if (android.os.Build.VERSION.SDK_INT >= 35) {
+                // From Android 15 an app only controls its own Do Not Disturb rule, never yours. So
+                // "all" just ends Gate's rule. Restoring an old filter here could keep it on forever.
+                if (ours || !st.getBoolean("quietReset14", false)) {
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL);
+                    st.edit().putBoolean("quietByGate", false).putBoolean("quietReset14", true).apply();
+                    if (ours) Diag.log(c, "Quiet off");
+                }
             } else if (ours) {
                 nm.setNotificationPolicy(new NotificationManager.Policy(st.getInt("qPrevCat", 0),
                         st.getInt("qPrevCall", 0), st.getInt("qPrevMsg", 0), st.getInt("qPrevVis", 0),

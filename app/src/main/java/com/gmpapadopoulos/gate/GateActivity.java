@@ -23,7 +23,6 @@ public class GateActivity extends Activity {
     static final String EXTRA_HEADLINE = "headline";
     static final String EXTRA_DETAIL = "detail";
 
-    static final String KIND_PEOPLE = "people";
     static final String KIND_WAIT = "wait";
     static final String KIND_TIMEUP = "timeup";
     static final String KIND_LOCKED = "locked";
@@ -94,19 +93,7 @@ public class GateActivity extends Activity {
         String headline;
         String detail;
         String[] reasons;
-        if (KIND_PEOPLE.equals(kind)) {
-            headline = orElse(in.getStringExtra(EXTRA_HEADLINE), "Nothing from your people.");
-            detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
-            int left = Rules.writeFirstLeft(this);
-            detail = detail + (detail.isEmpty() ? "" : "\n\n") + (left > 0
-                    ? "You can still write to someone first: " + left + " visit" + (left == 1 ? "" : "s")
-                    + " of 3 minutes left today. Checking doesn't count as writing."
-                    : Rules.protectedNow(this)
-                    ? "Between 23:00 and 08:30 messages open only when someone writes or calls."
-                    : "Your three write-first visits for today are used. Messages open when someone writes or calls.");
-            reasons = left > 0 ? new String[]{"Write to someone specific", "Reply to something I remember",
-                    "Just checking", "Avoiding something"} : null;
-        } else if (KIND_LOCKED.equals(kind)) {
+        if (KIND_LOCKED.equals(kind)) {
             headline = orElse(in.getStringExtra(EXTRA_HEADLINE), label + " is shut for now.");
             detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
             reasons = null;
@@ -171,6 +158,28 @@ public class GateActivity extends Activity {
         back.setOnClickListener(v -> goBack());
         col.addView(back, Ui.lp(this, 28));
 
+        boolean messaging = site == null && pkg != null && Config.MESSAGING.contains(pkg);
+        if (messaging) {
+            Button call = Ui.secondary(this, "Call someone instead");
+            call.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    finish();
+                } catch (Throwable t) {
+                    Diag.e(this, "open the phone app", t);
+                }
+            });
+            col.addView(call, Ui.lp(this, 8));
+        } else if (!KIND_TIMEUP.equals(kind) && Rules.focusLeft(this) == 0 && !Rules.protectedNow(this)) {
+            Button focus = Ui.secondary(this, "Start 25 minutes of study focus instead");
+            focus.setOnClickListener(v -> {
+                Rules.startFocus(this, 25);
+                Quiet.apply(this, true);
+                goBack();
+            });
+            col.addView(focus, Ui.lp(this, 8));
+        }
+
         openBtn = Ui.secondary(this, "");
         openBtn.setOnClickListener(v -> open());
         col.addView(openBtn, Ui.lp(this, 8));
@@ -183,22 +192,14 @@ public class GateActivity extends Activity {
     private void refreshOpen() {
         if (openBtn == null) return;
         boolean timeUp = KIND_TIMEUP.equals(kind);
-        boolean people = KIND_PEOPLE.equals(kind);
-        if (KIND_LOCKED.equals(kind)
-                || (timeUp && Rules.protectedNow(this))
-                || (people && Rules.writeFirstLeft(this) == 0)) {
+        if (KIND_LOCKED.equals(kind) || (timeUp && Rules.sinkShut(this) != null)) {
             openBtn.setVisibility(View.GONE);
             return;
         }
-        String verb = timeUp ? "Five more minutes"
-                : people ? "Write to someone (" + Rules.writeFirstLeft(this) + " left today)"
-                : "Open anyway";
+        String verb = timeUp ? "Five more minutes" : "Open anyway";
         if (secondsLeft > 0) {
             openBtn.setEnabled(false);
             openBtn.setText(verb + " (" + secondsLeft + ")");
-        } else if (people && "Just checking".equals(reason)) {
-            openBtn.setEnabled(false);
-            openBtn.setText("Checking doesn't open it. Messages come to you.");
         } else if (!timeUp && reason == null) {
             openBtn.setEnabled(false);
             openBtn.setText("Pick a reason above");
@@ -234,6 +235,11 @@ public class GateActivity extends Activity {
             GateLog.add(this, GateLog.OPENED, label, reason, KIND_WAIT.equals(kind) ? minutes : 0);
         }
 
+        String key = site != null ? "site:" + site : pkg;
+        if (key != null) {
+            GateService.openSince.put(key, now);
+            if (reason != null) GateService.openReason.put(key, reason);
+        }
         if (site != null) {
             GateService.openUntil.put("site:" + site, now + minutes * 60_000L);
             String a = address != null ? address : site;
@@ -250,13 +256,8 @@ public class GateActivity extends Activity {
                 }
             }
         } else if (pkg != null) {
-            if (KIND_PEOPLE.equals(kind)) {
-                Rules.useWriteFirst(this);
-                GateLog.add(this, GateLog.WRITE_FIRST, label, reason, 3);
-                GateService.passOnce.put(pkg, now + 8000);
-            } else {
-                GateService.openUntil.put(pkg, now + minutes * 60_000L);
-            }
+            GateService.openUntil.put(pkg, now + minutes * 60_000L);
+            GateService.passOnce.put(pkg, now + 8000); // so this opening isn't counted twice
             Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

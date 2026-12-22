@@ -29,7 +29,8 @@ final class GateLog {
     static final String ESCAPE = "escape";
     static final String FOCUS = "focus";
     static final String RECENTS = "recents";
-    static final String WRITE_FIRST = "write_first";
+    static final String NUDGE = "nudge";
+    static final String NUDGE_CLOSED = "nudge_closed";
 
     private static File file(Context c) {
         return new File(c.getFilesDir(), "log.jsonl");

@@ -37,7 +37,7 @@ public class AppsActivity extends Activity {
         head.setPadding(Ui.dp(this, 24), Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 8));
         head.addView(Ui.text(this, "Apps behind the gate", 24, true, false));
         head.addView(Ui.text(this,
-                "Tap an app to choose how it opens. \"Only when someone wrote\" is for messaging apps. "
+                "Tap an app to choose how it opens. \"3 opens in 10 minutes\" is for messaging apps. "
                         + "\"Always open\" is for things you may need at night, like your bank or train app.",
                 14, false, true));
         root.addView(head);
@@ -121,7 +121,7 @@ public class AppsActivity extends Activity {
     }
 
     private String modeText(int mode) {
-        if (mode == Config.PEOPLE) return "Only when someone wrote";
+        if (mode == Config.PEOPLE) return "3 opens in 10 minutes";
         if (mode == Config.WAIT) return "Wait " + Config.get(this).waitSec + " seconds and say why";
         if (mode == Config.ALWAYS) return "Always open, even at night";
         return "Opens normally";

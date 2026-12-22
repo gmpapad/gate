@@ -171,6 +171,10 @@ public class MorningActivity extends Activity {
                 text.isEmpty() ? "(nothing written)" : text);
         if (ok) {
             st.edit().putString("journalSaved_" + day, text).apply();
+            if (note.isEmpty() && KeepLink.auto(this) && KeepLink.sendNew(this)) {
+                refresh();
+                return;
+            }
             android.widget.Toast.makeText(this, "Saved to Notes", android.widget.Toast.LENGTH_SHORT).show();
         } else {
             android.widget.Toast.makeText(this, "Couldn't save. Your text is still here, try again.",
@@ -214,7 +218,7 @@ public class MorningActivity extends Activity {
         save.setEnabled(!journal.getText().toString().trim().isEmpty() && !isSaved);
         save.setText(isSaved ? "Saved to Notes" : st.getString("journalSaved_" + day, null) != null
                 ? "Save changes to Notes" : "Save to Notes");
-        saveState.setText(isSaved ? "In Gate Notes as today's journal." : "");
+        saveState.setText(isSaved ? KeepLink.auto(this) ? "Saved in Gate and sent to Keep." : "In Gate Notes as today's journal." : "");
         boolean sat = meditationDone();
         if (sat) {
             startBtn.setText("Done");
