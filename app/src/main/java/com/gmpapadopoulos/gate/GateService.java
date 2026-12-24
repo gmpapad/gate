@@ -70,6 +70,7 @@ public class GateService extends AccessibilityService {
 
     private static final long TICK_MS = 10_000;
     private static final long SAME_VISIT_MS = 3 * 60_000;
+    private static final long TALK_MS = 5 * 60_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Boolean> activityCache = new HashMap<>();
@@ -90,6 +91,8 @@ public class GateService extends AccessibilityService {
 
     /** For "same visit": when each messaging app was left, and what was opened since. */
     private final Map<String, Long> leftAt = new HashMap<>();
+    /** A conversation with someone on the list isn't over the moment you look away. */
+    private final Map<String, Long> talkingUntil = new HashMap<>();
     private boolean sinceBasic;
     private boolean sinceHome;
 
@@ -381,6 +384,7 @@ public class GateService extends AccessibilityService {
         if (feed != null) maybePlaying.put(feed, was);
         if (Config.get(this).mode(was) == Config.PEOPLE) {
             if (!blocked) {
+                if (NotifWatcher.personWrote(this, was) != null) talkingUntil.put(was, now + TALK_MS);
                 Rules.st(this).edit().putLong("read_" + was, System.currentTimeMillis()).apply();
                 leftAt.put(was, now);
                 sinceBasic = false;
@@ -413,13 +417,19 @@ public class GateService extends AccessibilityService {
             i.travel = Locks.on(this, Locks.TRAVEL);
             i.messagesShut = Locks.on(this, Locks.MESSAGES + pkg);
             i.canSeeMessages = NotifWatcher.instance != null;
-            i.personWrote = NotifWatcher.personWrote(this, pkg) != null;
+            i.personWrote = talking(pkg);
         }
         if (i.mode == Config.WAIT) {
             i.feedShut = Rules.feedShut(this) != null;
             i.openNow = openNow(pkg);
         }
         return Policy.decide(i);
+    }
+
+    /** Someone on the list wrote since you were last there, or you were just talking to them. */
+    private boolean talking(String pkg) {
+        return NotifWatcher.personWrote(this, pkg) != null
+                || talkingUntil.getOrDefault(pkg, 0L) > SystemClock.elapsedRealtime();
     }
 
     private static boolean openNow(String key) {
@@ -459,7 +469,7 @@ public class GateService extends AccessibilityService {
             // Back from a link, a photo, the map or the calendar: the same visit. A few times, at most.
             if (left != null && now - left < SAME_VISIT_MS && (sinceBasic || !sinceHome)
                     && Rules.count(this, "back_" + pkg, Rules.MSG_WINDOW_MS, 99) <= 4) return 0;
-            if (NotifWatcher.personWrote(this, pkg) != null) {
+            if (talking(pkg)) {
                 Stats.add(this, Stats.MESSAGES, 1);
                 return 0;
             }

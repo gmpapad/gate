@@ -190,8 +190,8 @@ def _():
     stays(WA, 12)
     home()
     post("clear")
-    launch(WA)
-    covered("GateActivity", "is shut until")
+    launch(WA)  # still in the conversation
+    stays(WA, 4)
 
 
 @test("Focus: messages only from the list, feeds shut, other apps open")
