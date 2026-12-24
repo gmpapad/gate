@@ -16,6 +16,8 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 70
+    env:
+      ANDROID_AVD_HOME: /home/runner/avd
     strategy:
       fail-fast: false
       matrix:
@@ -48,10 +50,11 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           img="system-images;android-${{ matrix.api }};google_apis;x86_64"
           sdkmanager "$img" emulator platform-tools >/dev/null
+          mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "$img" -d pixel_7_pro --force
-          printf 'hw.ramSize=4096\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/t.avd/config.ini
+          printf 'hw.ramSize=4096\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> $ANDROID_AVD_HOME/t.avd/config.ini
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 >/tmp/emu.log 2>&1 &
-          adb wait-for-device
+          timeout 180 adb wait-for-device || { cat /tmp/emu.log; exit 1; }
           for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
           sleep 15
           adb root; sleep 3; adb wait-for-device
@@ -78,8 +81,8 @@ jobs:
         if: always()
         run: |
           export PATH=$ANDROID_HOME/platform-tools:$PATH
-          adb logcat -d 2>/dev/null | grep -iE "gmpapadopoulos|ActivityTaskManager|FATAL|AndroidRuntime" | tail -3000 > /tmp/device-out/logcat.txt || true
+          timeout 30 adb logcat -d 2>/dev/null | grep -iE "gmpapadopoulos|ActivityTaskManager|FATAL|AndroidRuntime" | tail -3000 > /tmp/device-out/logcat.txt || true
           cd /tmp && rm -rf res && mkdir res && cp -r /tmp/device-out/* res/ || true
           cd res && git init -q && git checkout -q -b "device-results-${{ matrix.api }}"
-          git config user.name ci && git config user.email ci@localhost && git add -A && git commit -q -m "Results for ${{ github.sha }}"
+          git config user.name ci && git config user.email ci@localhost && cp /tmp/emu.log . 2>/dev/null; git add -A && git commit -q -m "Results for ${{ github.sha }}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "device-results-${{ matrix.api }}"

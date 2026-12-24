@@ -24,15 +24,15 @@ jobs:
           gradle-version: '8.14.3'
 
       - name: Test the rules
-        run: gradle testReleaseUnitTest --no-daemon --stacktrace
+        run: gradle :app:testReleaseUnitTest --no-daemon --stacktrace
 
       - name: Build
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
 
       - name: Lint (reported, not blocking)
         continue-on-error: true
         run: |
-          gradle lintRelease --no-daemon || true
+          gradle :app:lintRelease --no-daemon || true
           f=$(ls app/build/reports/lint-results-release.xml 2>/dev/null || true)
           if [ -n "$f" ]; then
             echo "Errors: $(grep -c 'severity="Error"' "$f")  Warnings: $(grep -c 'severity="Warning"' "$f")"
