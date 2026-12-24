@@ -1,0 +1,337 @@
+Android 16 API 36 1440 3120
+
+=== Gate covers Instagram, and opens it after the wait
+  PASS (26s)
+
+=== Back at the gate leads home, not into the app
+  PASS (13s)
+
+=== Wanting company offers a call instead
+  PASS (19s)
+
+=== Thirty tries: a blocked app never stays open
+  PASS (75s)
+
+=== An app that is already open when Gate starts gets covered
+  PASS (10s)
+
+=== The day's minutes run out while you are in it
+  PASS (63s)
+
+=== Time still ends after the shade was pulled down and up
+  PASS (56s)
+
+=== Someone on the list also gets through a break
+  PASS (27s)
+
+=== Sound and corner video stop when Gate covers the app
+  PASS (8s)
+
+=== Five openings of blocked apps start the break
+  PASS (35s)
+
+=== WhatsApp: three openings, the fourth shuts it and the feeds
+  PASS (30s)
+
+=== Looking something up from a chat is the same visit
+  PASS (21s)
+
+=== A message from someone on the list opens a shut WhatsApp, a stranger's doesn't
+  PASS (42s)
+
+=== Focus: messages only from the list, feeds shut, other apps open
+  PASS (27s)
+
+=== Calls get through a shut WhatsApp, and the call screen stays
+  PASS (34s)
+
+=== Unlocking straight into WhatsApp is an opening
+  PASS (53s)
+
+=== Night lock: ordinary apps shut, phone and a WhatsApp call stay
+  PASS (54s)
+
+=== Emergency dialer opens at night
+   on top: ('com.android.phone', '.EmergencyDialer')
+  PASS (18s)
+
+=== Changing the clock by hand doesn't end the night
+   zone: Arg ManualTimeZoneSuggestion{mZoneId=Asia/Tokyo, mDebugInfo=[Command line injection]} injected. Mon Dec 28 18:30:04 JST 2026
+  PASS (17s)
+
+=== Emergency exit: the night opens, feeds don't
+  PASS (27s)
+
+=== Morning ritual: journal, Keep, timer, then the phone opens
+  PASS (335s)
+
+=== A captured note lands in Keep once
+  PASS (30s)
+
+=== Grey and quiet come at 23:00 and leave in the morning
+      ZenRule[id=e46852c8deff4a05b91821a8a77a94b6,state=STATE_TRUE,enabled=TRUE,conditionOverride=OVERRIDE_NONE,name=Gate grey ... deviceEffects=[grayscale],allowManualInvocation=false,iconResName=null,triggerDescription=23:00 to 08:30,type=-1,disabledOrigin=0,legacySuppressedEffects=0,lastActivation=2026-12-28T23:10:03.321Z],
+      ZenRule[id=e1d5e1e72dcb4e01b07201ad1c49123e,state=STATE_TRUE,enabled=TRUE,conditionOverride=OVERRIDE_NONE,name=Gate quie ... deviceEffects=null,allowManualInvocation=false,iconResName=null,triggerDescription=23:00 to 07:00 and during study focus,type=-1,disabledOrigin=0,legacySuppressedEffects=0,lastActivation=2026-12-28T23:10:03.331466Z],
+  PASS (10s)
+
+=== Grey comes back when its mode is switched off by hand
+12-28 23:10:02  Updated to rules version 15
+12-28 23:10:02  Removed a leftover mode
+12-28 23:10:02  Removed a leftover mode
+12-28 23:10:02  Started after android.intent.action.BOOT_COMPLETED
+12-28 23:10:02  Gate grey created
+12-28 23:10:02  Gate grey on
+12-28 23:10:02  Gate quiet created
+12-28 23:10:02  Gate quiet on
+12-28 23:10:03  Notification reader connected
+12-28 23:10:03  Gate service connected
+  PASS (20s)
+
+=== Recent apps view closes
+  PASS (13s)
+
+=== The notification shade stays open
+  PASS (15s)
+
+=== Gate's pages in Settings open by day and close while its settings are closed
+    App info Starting: Intent { act=android.settings.APPLICATION_DETAILS_SETTINGS dat=package: }
+    ('com.android.settings', '.spa.SpaActivity')
+      {'t': 'Gate', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Archive', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Uninstall', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Force stop', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Notifications', 'c': 'android.widget.TextView'}
+      {'t': 'Off', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Permissions', 'c': 'android.widget.TextView'}
+      {'t': 'Calendar', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Storage & cache', 'c': 'android.widget.TextView'}
+      {'t': '373 kB used in internal storage', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Mobile data usage', 'c': 'android.widget.TextView'}
+      {'t': 'No data used', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'Screen time', 'c': 'android.widget.TextView'}
+      {'t': '8 minutes today', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'t': 'App battery usage', 'c': 'android.widget.TextView'}
+      {'t': 'No battery use since last full charge', 'c': 'android.widget.TextView'}
+      {'c': 'android.view.View'}
+      {'d': 'Navigate up', 'c': 'android.view.View'}
+      {'c': 'android.view.View'}
+      {'d': 'Open', 'c': 'android.view.View'}
+      {'t': 'App info', 'c': 'android.widget.TextView'}
+    Accessibility Starting: Intent { act=android.settings.ACCESSIBILITY_DETAILS_SETTINGS (has extras) }
+    ('com.android.settings', '.SubSettings')
+      {'d': 'Gate', 'i': 'com.android.settings:id/collapsing_toolbar', 'c': 'android.widget.FrameLayout'}
+      {'d': 'Navigate up', 'c': 'android.widget.ImageButton'}
+      {'t': 'Gate', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.FrameLayout'}
+      {'i': 'com.android.settings:id/main_switch_bar', 'c': 'android.widget.LinearLayout'}
+      {'t': 'Use Gate', 'i': 'com.android.settings:id/switch_text', 'c': 'android.widget.TextView'}
+      {'t': 'Options', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Gate shortcut', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'Off', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+      {'d': 'Shortcut settings', 'i': 'com.android.settings:id/switchWidget', 'c': 'android.widget.Switch'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Settings', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'App info', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'Gate notices which app or site you open, so it can ask what you came for. It reads app names, the browser address and tab count, and presses Save in Google Keep when you send a note. It keeps everything on the phone, and has no internet access.', 'd': 'About Gate\n\nGate notices which app or site you open, so it can ask what you came for. It reads app names, the browser address and tab count, and presses Save in Google Keep when you send a note. It keeps everything on the phone, and has no internet access.', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+    Do Not Disturb access Starting: Intent { act=android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS dat=package: }
+    ('com.android.settings', '.Settings$ZenAccessDetailSettingsActivity')
+      {'d': 'Modes access', 'i': 'com.android.settings:id/collapsing_toolbar', 'c': 'android.widget.FrameLayout'}
+      {'d': 'Navigate up', 'c': 'android.widget.ImageButton'}
+      {'t': 'Modes access', 'c': 'android.widget.TextView'}
+      {'i': 'com.android.settings:id/entity_header_content', 'c': 'android.widget.LinearLayout'}
+      {'t': 'Gate', 'i': 'com.android.settings:id/entity_header_title', 'c': 'android.widget.TextView'}
+      {'t': '0.99999', 'i': 'com.android.settings:id/entity_header_summary', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Allow Do Not Disturb', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'Must stay turned on because notification access is on', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+    Notification access Starting: Intent { act=android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS (has extras) }
+    ('com.android.settings', '.Settings$NotificationAccessDetailsActivity')
+      {'d': 'Notification read, reply & control', 'i': 'com.android.settings:id/collapsing_toolbar', 'c': 'android.widget.FrameLayout'}
+      {'d': 'Navigate up', 'c': 'android.widget.ImageButton'}
+      {'t': 'Notification read, reply & control', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.FrameLayout'}
+      {'i': 'com.android.settings:id/entity_header_content', 'c': 'android.widget.LinearLayout'}
+      {'t': 'Gate', 'i': 'com.android.settings:id/entity_header_title', 'c': 'android.widget.TextView'}
+      {'t': 'Gate', 'i': 'com.android.settings:id/entity_header_summary', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Allow notification access', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Real-time', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'Ongoing communication from apps in use, navigation, phone calls, and more', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Conversations', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'SMS, text messages, and other communications', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Notifications', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'May ring or vibrate based on settings', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'Silent', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'Notifications that never make sound or vibrations', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+      {'c': 'android.widget.LinearLayout'}
+      {'t': 'See all apps', 'i': 'android:id/title', 'c': 'android.widget.TextView'}
+      {'t': 'Change settings for each app that sends notifications', 'i': 'android:id/summary', 'c': 'android.widget.TextView'}
+  PASS (53s)
+
+=== Gate's own settings: open by day, closed after it stopped you
+  PASS (35s)
+
+=== Every screen can be read in dark mode
+  PASS (21s)
+
+=== Settings survive leaving the screen
+  PASS (15s)
+
+=== Home says what is missing, with a button
+  PASS (10s)
+
+=== With the computer step done, Gate switches itself back on
+  PASS (6s)
+
+=== Gate comes back when its process is killed, and the break goes on
+  PASS (19s)
+    welcome page: Continue
+    welcome page: Cancel
+    welcome page: Not now
+
+=== Firefox: an ordinary site is left alone, Instagram is stopped
+      {'t': 'Example Domain', 'd': '', 'i': '', 'c': 'android.webkit.WebView'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'هذا النطاق مُخصص للاستخدام في أمثلة التوثيق دون الحاجة إلى إذن. هذه ليست خدمة، يُرجى تجنب الاعتماد عليها لأغراض الاختبار والمراقبة.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '该域名仅用于文档示例，无需获得许可。这并非一项服务，请勿将其用于测试和监控目的。', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'L’usage de ce domaine est réservé à des exemples de documentation, sans autorisation préalable. Il ne s’agit pas d’un service ; son utilisation à des fins de test ou de surveillance est à éviter.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'Данный домен предназначен для использования в примерах документации без необходимости получения предварительного разрешения. Это не сервис; не рекомендуется его использование для тестирования и мониторинга.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'Este dominio está destinado al uso en ejemplos de documentación sin necesidad de permiso. Esto no es un servicio; evitar utilizarlo para realizar pruebas o monitoreos.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': 'Learn more', 'i': '', 'c': 'android.view.View'}
+      {'t': 'Learn more', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'d': 'Site information', 'i': 'browser.toolbar.site.info.secure', 'c': 'android.widget.Button'}
+      {'d': ' example.com. Search or enter address', 'i': 'ADDRESSBAR_URL_BOX', 'c': 'android.view.View'}
+      {'d': 'New tab', 'c': 'android.widget.Button'}
+      {'i': 'ADDRESSBAR_TABS_COUNTER', 'c': 'android.view.View'}
+      {'d': '', 'c': 'android.view.View'}
+      {'d': 'Non-private Tabs Open: 2. Tap to switch tabs.', 'i': 'TabCounterTestTags.tabCounter', 'c': 'android.view.View'}
+      {'d': 'More options', 'c': 'android.widget.Button'}
+   after back: ('com.google.android.apps.nexuslauncher', '.NexusLauncherActivity')
+  PASS (47s)
+
+=== Firefox: the gate waits for an answer as long as it takes
+  PASS (60s)
+
+=== Firefox: opened at the gate, the page stays, then time is up
+  PASS (57s)
+
+=== Firefox: the tab overview and the start page are not pages
+      {'c': 'android.view.View'}
+      {'t': 'Example Domain', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Example Domain', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'Example Domain', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Example Domain', 'c': 'android.widget.Button'}
+      {'t': 'Create a tab group', 'c': 'android.widget.TextView'}
+      {'t': 'Drag one tab onto another to group them.', 'c': 'android.widget.TextView'}
+      {'d': 'Dismiss tab group onboarding', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'Instagram', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Instagram', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'Example Domain', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Example Domain', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'You’re protected', 'c': 'android.widget.TextView'}
+      {'d': 'Private Tabs Open: 0. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Normal Tabs Open: 4. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Non-private Tabs Open: 4. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': '0 tab groups open. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Synced Tabs Open: 0. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Open tab search', 'c': 'android.widget.Button'}
+      {'d': 'Open tabs menu', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'d': 'Add tab', 'c': 'android.view.View'}
+  PASS (32s)
+
+=== Firefox: ten new tabs in a minute start the break
+  PASS (33s)
+
+=== Updating over v0.14 keeps notes, people and settings
+SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+   old: Performing Streamed Install
+Success
+   new: Performing Streamed Install
+Success
+  PASS (12s)
+
+=== After a restart Gate is back and a lock goes on
+  PASS (88s)
+32.64 9.07 3.10 33/2652 3618
+
+PASS  Gate covers Instagram, and opens it after the wait
+PASS  Back at the gate leads home, not into the app
+PASS  Wanting company offers a call instead
+PASS  Thirty tries: a blocked app never stays open
+PASS  An app that is already open when Gate starts gets covered
+PASS  The day's minutes run out while you are in it
+PASS  Time still ends after the shade was pulled down and up
+PASS  Someone on the list also gets through a break
+PASS  Sound and corner video stop when Gate covers the app
+PASS  Five openings of blocked apps start the break
+PASS  WhatsApp: three openings, the fourth shuts it and the feeds
+PASS  Looking something up from a chat is the same visit
+PASS  A message from someone on the list opens a shut WhatsApp, a stranger's doesn't
+PASS  Focus: messages only from the list, feeds shut, other apps open
+PASS  Calls get through a shut WhatsApp, and the call screen stays
+PASS  Unlocking straight into WhatsApp is an opening
+PASS  Night lock: ordinary apps shut, phone and a WhatsApp call stay
+PASS  Emergency dialer opens at night
+PASS  Changing the clock by hand doesn't end the night
+PASS  Emergency exit: the night opens, feeds don't
+PASS  Morning ritual: journal, Keep, timer, then the phone opens
+PASS  A captured note lands in Keep once
+PASS  Grey and quiet come at 23:00 and leave in the morning
+PASS  Grey comes back when its mode is switched off by hand
+PASS  Recent apps view closes
+PASS  The notification shade stays open
+PASS  Gate's pages in Settings open by day and close while its settings are closed
+PASS  Gate's own settings: open by day, closed after it stopped you
+PASS  Every screen can be read in dark mode
+PASS  Settings survive leaving the screen
+PASS  Home says what is missing, with a button
+PASS  With the computer step done, Gate switches itself back on
+PASS  Gate comes back when its process is killed, and the break goes on
+PASS  Firefox: an ordinary site is left alone, Instagram is stopped
+PASS  Firefox: the gate waits for an answer as long as it takes
+PASS  Firefox: opened at the gate, the page stays, then time is up
+PASS  Firefox: the tab overview and the start page are not pages
+PASS  Firefox: ten new tabs in a minute start the break
+PASS  Updating over v0.14 keeps notes, people and settings
+PASS  After a restart Gate is back and a lock goes on
+
+40 of 40 passed
+
+No crashes in Gate.
+
