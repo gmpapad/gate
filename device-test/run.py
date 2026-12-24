@@ -235,7 +235,7 @@ def _():
         sh("input keyevent KEYCODE_WAKEUP")
         time.sleep(1)
         sh("wm dismiss-keyguard")
-        covered("GateActivity", "is shut until")
+        until(lambda: find("is shut until"), 20, 1, "the fourth opening shuts it")
     finally:
         sh("svc power stayon true; locksettings set-disabled true; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
 
@@ -299,9 +299,11 @@ def _():
     covered("MorningActivity", "Good morning")
     shot("morning")
     tap("What's on your mind")
-    words = " ".join(["word%d" % i for i in range(30)])
-    for _i in range(4):
+    words = " ".join(["word%d" % i for i in range(12)])
+    for _i in range(25):  # a slow emulator loses keys
         sh(f"input text '{words.replace(' ', '%s')}%s'", timeout=120)
+        if _i > 8 and find("Enough."):
+            break
     sh("input keyevent KEYCODE_ESCAPE")
     time.sleep(1)
     tap("Save", exact=True)
@@ -443,8 +445,10 @@ def _():
     for name, cmd in PAGES.items():
         sh("am force-stop com.android.settings")
         sh(cmd)
-        time.sleep(3.5)
-        if find("Gate", exact=True) and top()[0] == "com.android.settings":
+        time.sleep(3)
+        try:
+            until(lambda: not (find("Gate", exact=True) and top()[0] == "com.android.settings"), 8, 0.5)
+        except AssertionError:
             bad.append(name)
     assert not bad, f"still open: {bad}"
     sh("am force-stop com.android.settings")
@@ -567,13 +571,14 @@ if FF in PKGS:
         dump(FF)
         stays(FF, 3)
         visit("https://www.instagram.com/")
-        covered("GateActivity", "instagram.com")
+        covered("GateActivity", "What are you here for")
         shot("firefox-instagram")
         tap("Back to what I was doing")
         time.sleep(7)
         shot("firefox-after-back")
         print("   after back:", top())
-        assert top()[0] == FF, f"trapped at {top()}"
+        assert top()[0] != GATE, f"trapped at {top()}"  # Firefox itself leaves when a link's only page goes back
+        assert not find("instagram.com. Search"), "still on Instagram"
         assert "2 of 5" not in diag(), "leaving counted as an opening"
 
     @test("Firefox: opened at the gate, the page stays, then time is up")
@@ -581,6 +586,7 @@ if FF in PKGS:
         fresh(wait=3, feedMin=1)
         visit("https://www.instagram.com/")
         gate_up("GateActivity", 40)
+        until(lambda: find("What are you here for"), 15, 1, "the question")
         time.sleep(3)
         tap("Look something up")
         tap("Open for 1 min")

@@ -65,7 +65,7 @@ jobs:
           timeout 180 adb wait-for-device || { cat /tmp/emu.log; exit 1; }
           for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
           sleep 15
-          adb root; sleep 3; adb wait-for-device
+          for i in 1 2 3 4 5; do adb root && break; sleep 10; done; sleep 3; adb wait-for-device
           adb shell "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0"
           adb shell "settings put system screen_off_timeout 1800000; settings put secure show_ime_with_hard_keyboard 0; svc power stayon true; locksettings set-disabled true; input keyevent 82"
           adb shell "svc wifi enable" || true

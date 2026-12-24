@@ -117,6 +117,7 @@ public class GateService extends AccessibilityService {
     private String screenKey;
     private long screenAt;
     private int screenTries;
+    private int screenWaits;
 
     private HandlerThread readerThread;
     private Handler reader;
@@ -591,7 +592,10 @@ public class GateService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         boolean same = key.equals(screenKey);
         if (same && now - screenAt < 600) return;
-        if (!same || now - screenAt > 8000) screenTries = 0;
+        if (!same || now - screenAt > 8000) {
+            screenTries = 0;
+            screenWaits = 0;
+        }
         screenKey = key;
         screenAt = now;
         // "No user action" keeps a video from jumping into picture-in-picture as Gate covers it.
@@ -612,6 +616,10 @@ public class GateService extends AccessibilityService {
 
     private void verify() {
         if (!blocked && blockedSite == null || fg == null || screen == null || !fg.equals(top())) return;
+        if (App.screenUp && screenWaits++ < 8) { // it's in front, a busy phone just hasn't drawn it yet
+            handler.postDelayed(verifyTask, 1200);
+            return;
+        }
         screenTries++;
         if (screenTries <= 2) {
             Diag.log(this, "The Gate screen isn't there yet, try " + (screenTries + 1));
@@ -894,6 +902,7 @@ public class GateService extends AccessibilityService {
         // Something Gate needs is missing: then these are the pages where you switch it on.
         if (!Rules.settingsClosed(this) || !Setup.missing(this).isEmpty()) return;
         if (!GuardedPages.showing(this, getRootInActiveWindow())) return;
+        guardCheckedAt = now + 700; // give the page time to go
         Diag.log(this, "Closed Gate's page in Settings");
         performGlobalAction(GLOBAL_ACTION_BACK);
         Toast.makeText(this, "Gate's switches are closed right now. Ask for them in Gate's settings.",
