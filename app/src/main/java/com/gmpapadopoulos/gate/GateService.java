@@ -86,6 +86,8 @@ public class GateService extends AccessibilityService {
     private String fg;
     private String fgCls = "";
     private boolean blocked;
+    /** The app behind Gate's screen, or the last one that was. */
+    private String covered;
 
     private long stayMs;
     private long lastTickAt;
@@ -314,7 +316,11 @@ public class GateService extends AccessibilityService {
 
         if (window && !Config.PASS_THROUGH.contains(pkg)) {
             String cls = ev.getClassName() == null ? "" : ev.getClassName().toString();
-            if (isActivity(pkg, cls)) entered(pkg, cls, true);
+            if (isActivity(pkg, cls)) {
+                // Gate is already in front of this app, so this is the news of its opening, late.
+                if (App.screenUp && pkg.equals(covered) && getPackageName().equals(fg)) lookSoon(700);
+                else entered(pkg, cls, true);
+            }
             else if (!pkg.equals(fg)) lookSoon(300); // a dialog or a part of an app Gate missed
         } else if (!window && !pkg.equals(fg) && Config.get(this).mode(pkg) != Config.OFF
                 && !Config.PASS_THROUGH.contains(pkg)) {
@@ -548,6 +554,7 @@ public class GateService extends AccessibilityService {
         }
         if (!blocked || isOpening) Diag.log(this, "Stopped " + pkg + ": " + act);
         blocked = true;
+        covered = pkg;
         Config.Snapshot s = Config.get(this);
         if (s.mode(pkg) == Config.WAIT) Media.pause(this, pkg);
         String label = Ui.label(this, pkg);
@@ -770,6 +777,7 @@ public class GateService extends AccessibilityService {
         Diag.log(this, "Stopped " + site + (shut != null ? ": shut" : ended ? ": time is up" : ": asking"));
         if (shut != null) GateLog.add(this, GateLog.ESCAPE, site, null, 0);
         blockedSite = site;
+        covered = pkg;
         if (shut != null) showGate(GateActivity.SHUT, pkg, site, site + " is shut.", shut);
         else showGate(ended ? GateActivity.TIME_UP : GateActivity.ASK, pkg, site, null, null);
         Locks.extend(this, Locks.STOPPED, Rules.STOPPED_MIN * 60_000L);
