@@ -1,0 +1,85 @@
+name: Device tests
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [35, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+
+      - name: Unit tests and builds
+        run: |
+          gradle :app:testDebugUnitTest :app:assembleDebug :driver:assembleDebug :fake:assembleDebug --stacktrace
+          mkdir -p /tmp/apks && find . -name '*-debug.apk' -exec cp {} /tmp/apks/ \; && ls -la /tmp/apks
+
+      - name: Real Firefox
+        run: |
+          v=$(curl -s https://product-details.mozilla.org/1.0/mobile_versions.json | python3 -c "import json,sys;print(json.load(sys.stdin)['version'])")
+          echo "Firefox $v"
+          curl -sfL -o /tmp/apks/firefox.apk "https://archive.mozilla.org/pub/fenix/releases/$v/android/fenix-$v-android-x86_64/fenix-$v.multi.android-x86_64.apk" || echo "no Firefox apk"
+          ls -la /tmp/apks/firefox.apk || true
+
+      - name: Boot the phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH
+          sdkmanager --list 2>/dev/null | grep -E "system-images;android-3[5-9].*(google_apis);x86_64" | head -20 || true
+          yes | sdkmanager --licenses >/dev/null || true
+          img="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          sdkmanager "$img" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n t -k "$img" -d pixel_7_pro --force
+          printf 'hw.ramSize=4096\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/t.avd/config.ini
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 >/tmp/emu.log 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 120); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+          sleep 15
+          adb root; sleep 3; adb wait-for-device
+          adb shell "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0"
+          adb shell "settings put system screen_off_timeout 1800000; settings put secure show_ime_with_hard_keyboard 0; svc power stayon true; locksettings set-disabled true; input keyevent 82"
+          adb shell "svc wifi enable" || true
+          adb devices
+
+      - name: Install
+        run: |
+          export PATH=$ANDROID_HOME/platform-tools:$PATH
+          for a in /tmp/apks/*.apk; do adb install -r -g "$a" >/dev/null 2>&1 && echo "ok $a" || adb install -r "$a"; done
+          adb shell "cmd notification allow_listener com.gmpapadopoulos.gate/com.gmpapadopoulos.gate.NotifWatcher"
+          adb shell "cmd notification allow_dnd com.gmpapadopoulos.gate"
+
+      - name: Test on the phone
+        run: |
+          export PATH=$ANDROID_HOME/platform-tools:$PATH
+          mkdir -p /tmp/device-out
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          cd device-test && timeout 3000 python3 run.py 2>&1 | tee /tmp/device-out/log.txt; exit ${PIPESTATUS[0]}
+
+      - name: Keep results
+        if: always()
+        run: |
+          export PATH=$ANDROID_HOME/platform-tools:$PATH
+          adb logcat -d 2>/dev/null | grep -iE "gmpapadopoulos|ActivityTaskManager|FATAL|AndroidRuntime" | tail -3000 > /tmp/device-out/logcat.txt || true
+          cd /tmp && rm -rf res && mkdir res && cp -r /tmp/device-out/* res/ || true
+          cd res && git init -q && git checkout -q -b "device-results-${{ matrix.api }}"
+          git config user.name ci && git config user.email ci@localhost && git add -A && git commit -q -m "Results for ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "device-results-${{ matrix.api }}"

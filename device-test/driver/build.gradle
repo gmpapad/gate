@@ -1,0 +1,11 @@
+plugins { id 'com.android.application' }
+
+// Reads the screen for the test script without switching Gate's accessibility service off,
+// which plain "uiautomator dump" would do.
+android {
+    namespace 'com.gmpapadopoulos.driver'
+    compileSdk 35
+    defaultConfig { applicationId 'com.gmpapadopoulos.driver'; minSdk 30; targetSdk 35; versionCode 1; versionName '1' }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false; abortOnError false }
+}

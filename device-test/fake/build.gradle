@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+
+// Stand-ins for the real apps, with the same package names, so the rules can be tested end to end.
+android {
+    namespace 'com.gmpapadopoulos.fake'
+    compileSdk 35
+    defaultConfig { minSdk 30; targetSdk 35; versionCode 1; versionName '1' }
+    flavorDimensions = ['app']
+    productFlavors {
+        whatsapp { applicationId 'com.whatsapp'; manifestPlaceholders = [label: 'FakeWhatsApp'] }
+        instagram { applicationId 'com.instagram.android'; manifestPlaceholders = [label: 'FakeInstagram'] }
+        vinted { applicationId 'fr.vinted'; manifestPlaceholders = [label: 'FakeVinted'] }
+        keep { applicationId 'com.google.android.keep'; manifestPlaceholders = [label: 'FakeKeep'] }
+        bank { applicationId 'com.example.bank'; manifestPlaceholders = [label: 'FakeBank'] }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false; abortOnError false }
+}

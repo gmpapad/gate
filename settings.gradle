@@ -14,3 +14,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Gate"
 include ':app'
+// Only used by the device tests in CI. Never part of a release.
+include ':fake', ':driver'
+project(':fake').projectDir = file('device-test/fake')
+project(':driver').projectDir = file('device-test/driver')
