@@ -132,6 +132,7 @@ public class GateService extends AccessibilityService {
         checkBrowser();
     });
     private final Runnable keepTask = this::watchKeep;
+    private final Runnable guardTask = () -> safely("guard Gate's switches", this::guardSettings);
 
     private final BroadcastReceiver watcher = new BroadcastReceiver() {
         @Override
@@ -262,6 +263,7 @@ public class GateService extends AccessibilityService {
             countTime();
             look(true);
             checkBrowser(); // a still page sends no events
+            if (fg != null && GuardedPages.HOSTS.contains(fg)) guardSettings();
             stopLeftovers();
             midwayNudges();
         });
@@ -614,6 +616,15 @@ public class GateService extends AccessibilityService {
         handler.postDelayed(verifyTask, 1200);
     }
 
+    /** You pressed a button on the Gate screen, so it is meant to be gone. */
+    void answered() {
+        handler.removeCallbacks(verifyTask);
+        screen = null;
+        blocked = false;
+        blockedSite = null;
+        checkBrowserSoon(400);
+    }
+
     private void verify() {
         if (!blocked && blockedSite == null || fg == null || screen == null || !fg.equals(top())) return;
         if (App.screenUp && screenWaits++ < 8) { // it's in front, a busy phone just hasn't drawn it yet
@@ -661,6 +672,7 @@ public class GateService extends AccessibilityService {
             handler.post(() -> {
                 browserBusy = false;
                 if (done != null) safely("judge a page", () -> read(done));
+                else if (leavingKey != null && SystemClock.uptimeMillis() - leavingAt < 8000) checkBrowserSoon(600);
             });
         });
     }
@@ -709,7 +721,7 @@ public class GateService extends AccessibilityService {
     private void stopSite(String pkg, String site, String key, String shut) {
         long now = SystemClock.uptimeMillis();
         Media.pause(this, pkg);
-        if (key.equals(leavingKey) && now - leavingAt < 10_000) {
+        if (key.equals(leavingKey) && now - leavingAt < 15_000) {
             // You turned back at the gate. First try the page before this one, then a new tab.
             if (backTries++ == 0) {
                 performGlobalAction(GLOBAL_ACTION_BACK);
@@ -897,7 +909,11 @@ public class GateService extends AccessibilityService {
     /** While Gate's settings are closed, its switches in Android's Settings are too. */
     private void guardSettings() {
         long now = SystemClock.uptimeMillis();
-        if (now - guardCheckedAt < 300) return;
+        handler.removeCallbacks(guardTask);
+        if (now - guardCheckedAt < 300) { // look again once the page has settled
+            handler.postDelayed(guardTask, 350);
+            return;
+        }
         guardCheckedAt = now;
         // Something Gate needs is missing: then these are the pages where you switch it on.
         if (!Rules.settingsClosed(this) || !Setup.missing(this).isEmpty()) return;

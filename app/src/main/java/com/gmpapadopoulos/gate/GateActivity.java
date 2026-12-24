@@ -212,6 +212,7 @@ public class GateActivity extends Activity {
             Ui.home(this);
         }
         finish();
+        if (GateService.instance != null) GateService.instance.answered();
     }
 
     private void open() {
@@ -230,6 +231,8 @@ public class GateActivity extends Activity {
         GateService.arrivingAt = now;
         finish();
         GateService g = GateService.instance;
-        if (g != null && site == null) g.arrive(pkg);
+        if (g == null) return;
+        g.answered();
+        if (site == null) g.arrive(pkg);
     }
 }
