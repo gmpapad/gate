@@ -6,6 +6,9 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.CalendarContract;
 
 import java.util.ArrayList;
@@ -30,8 +33,35 @@ final class OsDay {
         return c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Null when there is no permission or no event for today. */
+    private static volatile OsDay cached;
+    private static volatile String cachedDay = "";
+    private static volatile long loadedAt = Long.MIN_VALUE / 2;
+    private static final long FRESH_MS = 5 * 60_000L;
+
+    /** What the calendar said last. Never waits for it: a Gate screen must not hang on a slow calendar. */
     static OsDay today(Context c) {
+        if (SystemClock.elapsedRealtime() - loadedAt > FRESH_MS) load(c, null);
+        return allowed(c) && cachedDay.equals(Clock.today()) ? cached : null;
+    }
+
+    /** Reads the calendar in the background. changed runs on the main thread if today looks different. */
+    static void load(Context any, Runnable changed) {
+        loadedAt = SystemClock.elapsedRealtime();
+        Context c = any.getApplicationContext();
+        new Thread(() -> {
+            String day = Clock.today();
+            OsDay before = cachedDay.equals(day) ? cached : null;
+            OsDay now = query(c);
+            cached = now;
+            cachedDay = day;
+            boolean same = before == null ? now == null : now != null && before.outcome.equals(now.outcome)
+                    && before.first.equals(now.first) && before.tasks.equals(now.tasks);
+            if (!same && changed != null) new Handler(Looper.getMainLooper()).post(changed);
+        }, "gate-calendar").start();
+    }
+
+    /** Null when there is no permission or no event for today. */
+    private static OsDay query(Context c) {
         if (!allowed(c)) return null;
         long day = Clock.day().toEpochDay() + 2440588L; // Julian day number, as the calendar uses
         Uri.Builder b = CalendarContract.Instances.CONTENT_BY_DAY_URI.buildUpon();

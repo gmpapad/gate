@@ -68,6 +68,9 @@ public class GateService extends AccessibilityService {
     static volatile String arrivingPkg;
     static volatile long arrivingAt;
 
+    /** Stands in for the address of a site that runs like an app, without a toolbar. */
+    static final String WEB_APP = "A web app";
+
     private static final long TICK_MS = 10_000;
     private static final long SAME_VISIT_MS = 3 * 60_000;
     private static final long TALK_MS = 5 * 60_000;
@@ -100,6 +103,9 @@ public class GateService extends AccessibilityService {
     private String blockedSite;
     /** The gated page last seen in the browser. It counts as open until something else is seen. */
     private String site;
+    /** The same for each browser that isn't in front now. */
+    private final Map<String, String> lastSite = new HashMap<>();
+    private long enteredAt;
     /** A feed that was opened and may still be playing in a corner after it was left: key -> package. */
     private final Map<String, String> maybePlaying = new HashMap<>();
     private String tabKind = "";
@@ -109,6 +115,7 @@ public class GateService extends AccessibilityService {
     private int backTries;
     private long screenOffAt;
     private long lookedAt;
+    private int unseen;
     private long recentsCheckedAt;
     private long recentsClosedAt;
     private long guardCheckedAt;
@@ -264,6 +271,10 @@ public class GateService extends AccessibilityService {
             look(true);
             checkBrowser(); // a still page sends no events
             if (fg != null && GuardedPages.HOSTS.contains(fg)) guardSettings();
+            // WhatsApp shows no notification for a chat that is open, so being in it keeps it going.
+            if (fg != null && !blocked && Config.get(this).mode(fg) == Config.PEOPLE && talking(fg)) {
+                talkingUntil.put(fg, SystemClock.elapsedRealtime() + TALK_MS);
+            }
             stopLeftovers();
             midwayNudges();
         });
@@ -290,7 +301,10 @@ public class GateService extends AccessibilityService {
         // Most events are an app redrawing itself. Those end here.
         if (!window && pkg.equals(fg) && !browser && !KeepLink.pending()
                 && !Apps.isHome(this, pkg) && !GuardedPages.HOSTS.contains(pkg)) return;
-        if (window && getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+        if (window) {
+            if (getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+            cameBack(); // this can arrive before Android says the phone was unlocked
+        }
 
         if (Apps.isHome(this, pkg) && !pkg.equals(getPackageName()) && isRecents(ev)) {
             closeRecents();
@@ -344,7 +358,13 @@ public class GateService extends AccessibilityService {
         if (!usable()) return;
         cameBack();
         String top = top();
-        if (top == null) return;
+        if (top == null) {
+            // A shade or keyboard is up, or Android lost track of what is in front. Not for long.
+            if (fg == null || fg.isEmpty() || fg.equals(getPackageName()) || ++unseen < 2) return;
+            top = fg;
+        } else {
+            unseen = 0;
+        }
         if (!top.equals(fg)) {
             if (isOpening && fg != null && !fg.isEmpty()) Diag.log(this, "Saw " + top + " on screen without an event");
             entered(top, "", isOpening && fg != null);
@@ -370,7 +390,9 @@ public class GateService extends AccessibilityService {
             return;
         }
         blockedSite = null;
-        site = null;
+        // The browser is still on the page you left it on, until its toolbar says otherwise.
+        site = lastSite.get(pkg);
+        enteredAt = SystemClock.uptimeMillis();
         webAppSince = 0;
         checkBrowserSoon(150);
         int openings = isOpening ? countOpening(pkg) : 0;
@@ -626,7 +648,8 @@ public class GateService extends AccessibilityService {
     }
 
     private void verify() {
-        if (!blocked && blockedSite == null || fg == null || screen == null || !fg.equals(top())) return;
+        if (!blocked && blockedSite == null || fg == null || screen == null
+                || fg.equals(getPackageName()) || !fg.equals(top())) return;
         if (App.screenUp && screenWaits++ < 8) { // it's in front, a busy phone just hasn't drawn it yet
             handler.postDelayed(verifyTask, 1200);
             return;
@@ -690,7 +713,11 @@ public class GateService extends AccessibilityService {
             webAppSince = 0;
         } else if (site == null) {
             noAddress();
+        } else if (SystemClock.uptimeMillis() - enteredAt < 4000) {
+            checkBrowserSoon(1000); // just came back, the toolbar may still be on its way
+            return;
         } // else a video in full screen, or the toolbar scrolled away: still the same page
+        lastSite.put(r.pkg, site);
         if (site == null) {
             leavingKey = null;
             return;
@@ -703,17 +730,18 @@ public class GateService extends AccessibilityService {
     }
 
     /**
-     * A site added to the home screen from Firefox runs without a toolbar, so there is no telling
+     * A site added to the home screen from a browser runs without a toolbar, so there is no telling
      * which one it is. Gate treats it like a feed once that lasts.
      */
     private void noAddress() {
-        if (!fgCls.endsWith("ExternalAppBrowserActivity")) return;
+        String cls = fgCls.toLowerCase(Locale.ROOT);
+        if (!cls.endsWith("externalappbrowseractivity") && !cls.contains("webapp") && !cls.contains("webapk")) return;
         long now = SystemClock.uptimeMillis();
         if (webAppSince == 0) {
             webAppSince = now;
             checkBrowserSoon(4500);
         } else if (now - webAppSince > 4000) {
-            site = "A web app";
+            site = WEB_APP;
             lastAddress = "";
         }
     }
@@ -750,6 +778,7 @@ public class GateService extends AccessibilityService {
     private void newTab(String pkg) {
         Diag.log(this, "Opened a new tab to get off the page");
         site = null;
+        lastSite.remove(pkg);
         Intent i = Browsers.mozilla(pkg)
                 ? new Intent("org.mozilla.fenix.OPEN_TAB").setClassName(pkg, "org.mozilla.fenix.IntentReceiverActivity")
                 : null;
@@ -809,6 +838,11 @@ public class GateService extends AccessibilityService {
         long d = Math.min(TICK_MS + 5000, Math.max(0, now - lastTickAt));
         lastTickAt = now;
         stayMs += d;
+        for (Map.Entry<String, String> e : maybePlaying.entrySet()) { // a video in a corner is feed time too
+            if (!e.getValue().equals(fg) && openNow(e.getKey()) && Media.playing(this, e.getValue())) {
+                Stats.add(this, Stats.FEEDS, d);
+            }
+        }
         if (blocked || fg == null) return;
         Stats.add(this, Stats.FEEDS, feedTime(now - d, now));
         if (blockedSite == null && Apps.browser(this, fg) && !lastAddress.isEmpty()) {

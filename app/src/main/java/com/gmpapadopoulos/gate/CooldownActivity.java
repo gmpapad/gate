@@ -18,14 +18,16 @@ public class CooldownActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView timer;
+    private EditText note;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
             long left = Locks.left(CooldownActivity.this, Locks.BREAK);
             if (left <= 0) {
-                // Not back into whatever you were going round in.
-                leave();
+                // Not back into whatever you were going round in, and not in the middle of a sentence.
+                if (note.getText().length() == 0) leave();
+                else timer.setText("Break over");
                 return;
             }
             long sec = (left + 999) / 1000;
@@ -60,18 +62,13 @@ public class CooldownActivity extends Activity {
 
         col.addView(Ui.text(this, "What were you trying to get away from? Only if you want to.",
                 14, false, true), Ui.lp(this, 16));
-        EditText note = Ui.field(this, "Studying, a message, being tired...", false, false);
+        String typed = note == null ? "" : note.getText().toString();
+        note = Ui.field(this, "Studying, a message, being tired...", false, false);
+        note.setText(typed);
         col.addView(note);
         Button save = Ui.secondary(this, "Save note");
         save.setOnClickListener(v -> {
-            String t = note.getText().toString().trim();
-            if (t.isEmpty()) return;
-            if (!Notes.add(this, "Break", t)) {
-                Toast.makeText(this, "Couldn't save. Try again.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            GateLog.add(this, GateLog.LOOP_NOTE, "Break", t, 0);
-            note.setText("");
+            if (!keep()) return;
             if (!KeepLink.auto(this) || !KeepLink.sendNew(this)) {
                 Toast.makeText(this, "Saved in Gate", Toast.LENGTH_SHORT).show();
             }
@@ -82,6 +79,19 @@ public class CooldownActivity extends Activity {
         done.setOnClickListener(v -> leave());
         col.addView(done, Ui.lp(this, 24));
         setContentView(Ui.screen(this, col));
+    }
+
+    /** Puts what is typed into Gate's notes. False when there was nothing, or it failed. */
+    private boolean keep() {
+        String t = note.getText().toString().trim();
+        if (t.isEmpty()) return false;
+        if (!Notes.add(this, "Break", t)) {
+            Toast.makeText(this, "Couldn't save. Try again.", Toast.LENGTH_LONG).show();
+            return false;
+        }
+        GateLog.add(this, GateLog.LOOP_NOTE, "Break", t, 0);
+        note.setText("");
+        return true;
     }
 
     private void leave() {
@@ -99,6 +109,7 @@ public class CooldownActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(tick);
+        keep(); // whatever is typed isn't lost by leaving
         super.onPause();
     }
 

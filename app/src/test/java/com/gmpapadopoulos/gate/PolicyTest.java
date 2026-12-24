@@ -86,6 +86,13 @@ public class PolicyTest {
     }
 
     @Test
+    public void someoneOnTheListAlsoGetsThroughABreakAndTheMorningButNotTheNight() {
+        assertEquals(Policy.Act.ALLOW, decide(Config.PEOPLE, i -> i.onBreak = i.morning = i.personWrote = true));
+        assertEquals(Policy.Act.NIGHT, decide(Config.PEOPLE, i -> i.night = i.personWrote = true));
+        assertEquals(Policy.Act.BREAK, decide(Config.PEOPLE, i -> i.onBreak = true));
+    }
+
+    @Test
     public void withoutNotificationAccessFocusDoesNotCutYouOff() {
         assertEquals(Policy.Act.ALLOW, decide(Config.PEOPLE, i -> {
             i.focus = true;

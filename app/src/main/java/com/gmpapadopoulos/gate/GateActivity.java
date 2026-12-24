@@ -204,7 +204,7 @@ public class GateActivity extends Activity {
 
     private void goBack() {
         GateLog.add(this, TIME_UP.equals(kind) ? GateLog.TIMEUP_DONE : GateLog.BACK, label, reason, 0);
-        if (site != null) {
+        if (site != null && !site.equals(GateService.WEB_APP)) {
             // Gate now takes the browser off this page: back, or a new tab if that isn't enough.
             GateService.leavingKey = "site:" + site;
             GateService.leavingAt = SystemClock.uptimeMillis();

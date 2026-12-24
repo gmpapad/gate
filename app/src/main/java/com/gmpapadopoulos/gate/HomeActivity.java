@@ -137,6 +137,9 @@ public class HomeActivity extends Activity {
         showing = true;
         refreshSetup();
         refreshToday();
+        OsDay.load(this, () -> {
+            if (showing) refreshToday();
+        });
         refreshVips();
         refreshInbox();
         loadApps(); // something may have been installed

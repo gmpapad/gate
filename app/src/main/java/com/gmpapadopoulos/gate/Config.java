@@ -49,8 +49,9 @@ final class Config {
             "com.pinterest", "com.ninegag.android.app", "com.shein.sheinside",
             "com.alibaba.aliexpresshd", "xyz.blueskyweb.app"));
 
-    static final String DEFAULT_SITES = "instagram.com\nyoutube.com\nyoutu.be\nvinted\ntemu\n"
-            + "tiktok.com\nfacebook.com\nx.com\nreddit.com\nthreads";
+    /** Sites on the list from the start, and the ones 0.15 added. */
+    private static final String NEW_SITES = "tiktok.com\nfacebook.com\nx.com\nreddit.com\nthreads";
+    static final String DEFAULT_SITES = "instagram.com\nyoutube.com\nyoutu.be\nvinted\ntemu\n" + NEW_SITES;
 
     /** Half an hour in the afternoon and 25 minutes in the evening, together. */
     static final int DEFAULT_FEED_MIN = 55;
@@ -336,7 +337,7 @@ final class Config {
             Set<String> have = new HashSet<>();
             for (String l : sites.split("\n")) have.add(cleanSite(l));
             StringBuilder sb = new StringBuilder(sites.trim());
-            for (String d : DEFAULT_SITES.split("\n")) if (have.add(d)) sb.append('\n').append(d);
+            for (String d : NEW_SITES.split("\n")) if (have.add(d)) sb.append('\n').append(d);
             e.putString("sites", sb.toString().trim());
         }
         e.apply();

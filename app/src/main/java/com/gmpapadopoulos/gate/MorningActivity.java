@@ -60,6 +60,7 @@ public class MorningActivity extends Activity {
     private void build() {
         day = Clock.today();
         since = 0;
+        Notes.rescueDrafts(this);
         LinearLayout col = Ui.column(this);
         col.addView(Ui.text(this, Clock.day().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)),
                 15, false, true));

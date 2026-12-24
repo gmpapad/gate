@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
                 setContentView(openRoot);
                 showingOpen = true;
                 refresh();
+                OsDay.load(MainActivity.this, MainActivity.this::refresh);
             } else if (closed && (showingOpen || openRoot == null && closedRoot.getParent() == null)) {
                 if (showingOpen) saveFields();
                 showingOpen = false;
@@ -181,8 +182,8 @@ public class MainActivity extends Activity {
 
         col.addView(Ui.header(this, "Messages"));
         col.addView(note("WhatsApp and Messenger open freely, 3 times in 10 minutes. The 4th time shuts them for "
-                + "20 minutes, and feeds with them. Calls always ring. A message from one of your people always "
-                + "opens the chat and never counts."));
+                + "20 minutes, and feeds with them. Calls always ring. A message from one of your people "
+                + "opens the chat at any time but the night, and never counts."));
         col.addView(note("Your people, one per line, spelled like in your chat list. Add a number with its country "
                 + "code for a call button on Gate's screens."));
         people = Ui.field(this, "Mum, +30 69...\nMaria", true, false);
@@ -383,6 +384,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Android didn't allow it. App info, Permissions, Calendar does the same.",
                     Toast.LENGTH_LONG).show();
         }
+        OsDay.load(this, this::refresh);
         refresh();
     }
 

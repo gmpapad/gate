@@ -48,20 +48,19 @@ public class TimeTest {
 
     @Test
     public void anAutomaticClockIsBelieved() {
-        assertEquals(5_000, Clock.pick(true, 5_000, 100, true, 1_000_000, 0));
+        assertEquals(50_000_000, Clock.pick(true, 50_000_000, 1_000_000, 0));
     }
 
     @Test
     public void aClockSetByHandIsIgnoredForADay() {
-        long offset = 1_000_000;
-        assertEquals(offset + 700, Clock.pick(false, 99_999_999, 700, true, offset, 600));
-        assertEquals(99_999_999, Clock.pick(false, 99_999_999, 700, true, offset, 25 * 3600_000L));
+        assertEquals(1_000_000, Clock.pick(false, 50_000_000, 1_000_000, 0));
+        assertEquals(1_000_000, Clock.pick(false, 50_000_000, 1_000_000, 23 * 3600_000L));
+        assertEquals(50_000_000, Clock.pick(false, 50_000_000, 1_000_000, 25 * 3600_000L));
     }
 
     @Test
-    public void withNothingToCompareTheClockIsBelieved() {
-        assertEquals(5_000, Clock.pick(false, 5_000, 100, false, 1_000_000, 0)); // after a restart
-        assertEquals(5_000, Clock.pick(false, 5_000, 100, true, 0, 0)); // never saw an automatic time
+    public void aManualClockThatIsRightIsSimplyUsed() {
+        assertEquals(1_060_000, Clock.pick(false, 1_060_000, 1_000_000, 0));
     }
 
     @Test

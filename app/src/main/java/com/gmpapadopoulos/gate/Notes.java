@@ -103,6 +103,22 @@ final class Notes {
         }
     }
 
+    /** Journal text from earlier days that was typed but never saved goes into the notes. */
+    static void rescueDrafts(Context c) {
+        android.content.SharedPreferences st = Rules.st(c);
+        String today = Clock.today();
+        for (java.util.Map.Entry<String, ?> e : st.getAll().entrySet()) {
+            if (!e.getKey().startsWith("journal_") || !(e.getValue() instanceof String)) continue;
+            String day = e.getKey().substring("journal_".length());
+            String text = ((String) e.getValue()).trim();
+            if (day.compareTo(today) >= 0 || text.isEmpty()
+                    || text.equals(st.getString("journalSaved_" + day, null))) continue;
+            if (saveJournal(c, day, "Morning journal (draft)", text)) {
+                st.edit().putString("journalSaved_" + day, text).apply();
+            }
+        }
+    }
+
     /** Replaces the line that holds this day's journal, or adds one at the end. */
     static List<String> upsertDay(List<String> lines, String day, String newLine) {
         String marker = "\"d\":\"" + day + "\"";

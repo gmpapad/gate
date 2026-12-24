@@ -34,6 +34,7 @@ final class Upgrade {
                 e.apply();
                 Diag.log(c, "Updated to rules version " + LEVEL);
             }
+            Notes.rescueDrafts(c);
             prune(st);
         } catch (Throwable t) {
             Diag.e(c, "update clean-up", t);

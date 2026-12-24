@@ -2,8 +2,8 @@
 
 A phone that asks what you came for. Personal Android app for a Pixel 7 Pro, Android 15 or later.
 
-- **Feeds** (Instagram, YouTube, TikTok, Facebook, X, Reddit, Threads, Vinted, Temu, as apps or as sites in the browser) ask what you came for and open for 5, 10 or 20 minutes after 15 seconds. All feeds together get 55 minutes a day. Shut 23:00 to 08:30.
-- **WhatsApp and Messenger** open freely, 3 times in 10 minutes each. The 4th opening shuts that app and the feeds for 20 minutes. Coming back from a photo, the map or the calendar is the same visit. A message from someone on your list always opens the chat.
+- **Feeds** (Instagram, YouTube, TikTok, Facebook, X, Reddit, Threads, Vinted, Temu, as apps or as sites in the browser) ask what you came for and open for 5, 10 or 20 minutes after 15 seconds. All feeds together get 55 minutes a day, a video in a corner included. Shut 23:00 to 08:30.
+- **WhatsApp and Messenger** open freely, 3 times in 10 minutes each. The 4th opening shuts that app and the feeds for 20 minutes. Coming back from a photo, the map or the calendar is the same visit. A message from someone on your list opens the chat at any time but the night lock, and never counts.
 - **Calls** are never covered: phone, WhatsApp, Messenger, Meet, Zoom, Teams, the emergency dialer.
 - **Fast switching**: 5 openings of feeds or messages within 3 minutes start a 3-minute break.
 - **Fast browsing**: 10 new tabs or sites within a minute start the same break. A popup comes at 6.

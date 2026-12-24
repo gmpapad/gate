@@ -40,6 +40,8 @@ final class Policy {
         if (i.inCall && i.mode != Config.WAIT) return Act.ALLOW;
         if (!i.emergency) {
             if (i.night && !i.nightSafe) return Act.NIGHT;
+            // Someone on the list wrote: that chat opens, also in a break and before the ritual.
+            if (i.mode == Config.PEOPLE && i.personWrote) return Act.ALLOW;
             if (i.onBreak && !i.daySafe) return Act.BREAK;
             if (i.morning && !i.daySafe) return Act.MORNING;
         }

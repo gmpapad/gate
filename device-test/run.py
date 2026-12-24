@@ -113,6 +113,33 @@ def _():
     assert not find("Open for"), texts()
 
 
+@test("Time still ends after the shade was pulled down and up")
+def _():
+    fresh(wait=3, feedMin=1)
+    launch(IG)
+    covered("GateActivity", "What are you here for")
+    time.sleep(3)
+    tap("Not sure")
+    tap("Open for 1 min")
+    stays(IG, 5)
+    sh("cmd statusbar expand-notifications")
+    time.sleep(3)
+    sh("cmd statusbar collapse")
+    gate_up("GateActivity", 80)
+
+
+@test("Someone on the list also gets through a break")
+def _():
+    fresh(wait=3, people="Maria", state=lambda: lock("break", 3))
+    launch(WA)
+    gate_up("CooldownActivity")
+    home()
+    post("msg", "Maria")
+    launch(WA)
+    stays(WA, 12)
+    post("clear")
+
+
 @test("Sound and corner video stop when Gate covers the app")
 def _():
     fresh(wait=15)
@@ -278,7 +305,14 @@ def _():
     set_time("09:30")
     launch(BANK)
     gate_up("NightActivity", 14)
-    sh("settings put global auto_time 1")
+    home()
+    zone = sh("getprop persist.sys.timezone")
+    sh("settings put global auto_time_zone 0")
+    print("   zone:", sh("cmd time_zone_detector suggest_manual_time_zone --zone_id Asia/Tokyo"), sh("date"))
+    launch(BANK)
+    gate_up("NightActivity", 14)
+    sh(f"cmd time_zone_detector suggest_manual_time_zone --zone_id {zone}")
+    sh("settings put global auto_time 1; settings put global auto_time_zone 1")
 
 
 @test("Emergency exit: the night opens, feeds don't")
@@ -600,6 +634,18 @@ if FF in PKGS:
         assert top()[0] != GATE, f"trapped at {top()}"  # Firefox itself leaves when a link's only page goes back
         assert not find("instagram.com. Search"), "still on Instagram"
         assert "2 of 5" not in diag(), "leaving counted as an opening"
+
+    @test("Firefox: the gate waits for an answer as long as it takes")
+    def _():
+        fresh(wait=15)
+        visit("https://www.instagram.com/")
+        gate_up("GateActivity", 40)
+        until(lambda: find("Pick a reason above"), 30, 1, "the countdown to end")
+        time.sleep(12)
+        tap("Look something up")
+        tap("Open for 5 min")
+        stays(FF, 20)
+        assert "didn't come up" not in diag() and "try 2" not in diag(), diag()
 
     @test("Firefox: opened at the gate, the page stays, then time is up")
     def _():

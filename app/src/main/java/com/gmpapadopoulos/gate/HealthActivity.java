@@ -143,6 +143,7 @@ public class HealthActivity extends Activity {
     private void refreshExit() {
         long left = Locks.left(this, Locks.EMERGENCY);
         long wait = exitReadyAt - SystemClock.elapsedRealtime();
+        if (exitReadyAt > 0 && wait < -5 * 60_000L) exitReadyAt = 0; // ready for five minutes, not for later
         boolean ready = exitReadyAt > 0 && wait <= 0;
         exitWord.setVisibility(ready ? View.VISIBLE : View.GONE);
         exitGo.setVisibility(ready ? View.VISIBLE : View.GONE);

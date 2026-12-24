@@ -34,6 +34,7 @@ public class App extends Application {
             @Override public void onActivityDestroyed(Activity a) { }
         });
         Upgrade.run(this);
+        OsDay.load(this, null);
         Modes.tidy(this);
         Keeper.watch(this);
     }

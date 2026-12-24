@@ -19,12 +19,19 @@ final class Clock {
 
     private static final long BELIEVE_AFTER_MS = 24 * 3600_000L;
 
-    /** Which time to use. All inputs are given, so this can be tested. */
-    static long pick(boolean auto, long system, long elapsed, boolean sameBoot,
-                     long savedOffset, long manualForMs) {
-        if (auto || !sameBoot || savedOffset == 0 || manualForMs > BELIEVE_AFTER_MS) return system;
-        return elapsed + savedOffset;
+    /** Differences up to this are drift, not a changed clock. */
+    private static final long DRIFT_MS = 2 * 60_000L;
+
+    /**
+     * Which time to use. expected is the last trusted time plus what has passed since on the
+     * phone's internal timer. All inputs are given, so this can be tested.
+     */
+    static long pick(boolean auto, long system, long expected, long changedForMs) {
+        if (auto || Math.abs(system - expected) <= DRIFT_MS || changedForMs > BELIEVE_AFTER_MS) return system;
+        return expected;
     }
+
+    private static long savedAt = -60_000;
 
     static long now() {
         long system = System.currentTimeMillis();
@@ -33,22 +40,30 @@ final class Clock {
             long elapsed = SystemClock.elapsedRealtime();
             boolean auto = flag("auto_time");
             SharedPreferences st = Rules.st(App.ctx);
-            boolean sameBoot = st.getInt("clkBoot", -2) == Rules.bootCount(App.ctx);
+            int boot = Rules.bootCount(App.ctx);
+            long last = st.getLong("clkLast", 0);
             long offset = st.getLong("clkOffset", 0);
-            if (auto) {
-                if (!sameBoot || Math.abs(system - elapsed - offset) > 30_000 || st.contains("clkManual")) {
-                    st.edit().putInt("clkBoot", Rules.bootCount(App.ctx))
-                            .putLong("clkOffset", system - elapsed).remove("clkManual").apply();
-                }
-                return system;
+            if (st.getInt("clkBoot", -2) != boot || offset == 0) {
+                // After a restart the internal timer starts over. Go on from the last trusted time.
+                offset = auto || last == 0 ? system - elapsed : last;
+                st.edit().putInt("clkBoot", boot).putLong("clkOffset", offset).remove("clkManual").apply();
             }
+            long expected = elapsed + offset;
             long since = st.getLong("clkManual", -1);
-            if (since < 0) {
-                since = elapsed;
+            long now = pick(auto, system, expected, since < 0 ? 0 : elapsed - since);
+            if (now == system) {
+                if (since >= 0 || Math.abs(system - expected) > 30_000) {
+                    st.edit().putLong("clkOffset", system - elapsed).remove("clkManual").apply();
+                }
+            } else if (since < 0) {
                 st.edit().putLong("clkManual", elapsed).apply();
-                Diag.log(App.ctx, "The clock is set by hand, so Gate keeps its own time for a day");
+                Diag.log(App.ctx, "The clock was changed by hand, so Gate keeps its own time for a day");
             }
-            return pick(false, system, elapsed, sameBoot, offset, elapsed - since);
+            if (elapsed - savedAt >= 60_000) {
+                savedAt = elapsed;
+                st.edit().putLong("clkLast", now).apply();
+            }
+            return now;
         } catch (Throwable t) {
             return system;
         }
@@ -64,7 +79,10 @@ final class Clock {
                 if (!now.getId().equals(saved)) st.edit().putString("clkZone", now.getId()).remove("clkZoneManual").apply();
                 return now;
             }
-            if (now.getId().equals(saved)) return now;
+            if (now.getId().equals(saved)) {
+                if (st.contains("clkZoneManual")) st.edit().remove("clkZoneManual").apply();
+                return now;
+            }
             long since = st.getLong("clkZoneManual", 0);
             if (since == 0) st.edit().putLong("clkZoneManual", now()).apply();
             else if (now() - since > BELIEVE_AFTER_MS) {
