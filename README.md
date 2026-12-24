@@ -30,4 +30,4 @@ Accessibility, notification access, Do Not Disturb access. Gate's home screen sh
 
 ## Tests
 
-Unit tests run on every build. A push to `dev` also starts Android 15 and 16 emulators, installs Gate with stand-in apps and the real Firefox, and goes through the rules by tapping (`device-test/run.py`). Screenshots and logs land on the `device-results-*` branches. A push to `main` builds the signed APK and publishes it under Releases.
+Unit tests run on every build. A push to `dev` also starts Android 15, 16 and 17 emulators, installs Gate with stand-in apps and the real Firefox, and goes through the rules by tapping (`device-test/run.py`). Screenshots and logs land on the `device-results-*` branches. A push to `main` builds the signed APK and publishes it under Releases.
