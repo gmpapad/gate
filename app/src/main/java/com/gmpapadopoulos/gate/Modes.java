@@ -43,6 +43,23 @@ enum Modes {
         QUIET.set(c, Rules.quietWanted(c));
     }
 
+    /** Removes modes of Gate's that it lost track of. Otherwise one could keep the screen grey for good. */
+    static void tidy(Context c) {
+        if (!allowed(c)) return;
+        try {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            for (String id : nm.getAutomaticZenRules().keySet()) { // only Gate's own are listed
+                boolean known = false;
+                for (Modes m : values()) known |= id.equals(Rules.st(c).getString(m.pref, null));
+                if (known) continue;
+                nm.removeAutomaticZenRule(id);
+                Diag.log(c, "Removed a leftover mode");
+            }
+        } catch (Throwable t) {
+            Diag.e(c, "tidy modes", t);
+        }
+    }
+
     boolean on(Context c) {
         String id = Rules.st(c).getString(pref, null);
         try {

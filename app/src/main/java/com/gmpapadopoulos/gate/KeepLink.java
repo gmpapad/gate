@@ -88,7 +88,7 @@ final class KeepLink {
                 && PKG.contentEquals(root.getPackageName());
         if (keepUp) {
             seen = true;
-            if (press(root, 0, new int[]{0})) {
+            if (press(root)) {
                 Diag.log(c, "Keep: pressed Save");
                 done(c);
                 Toast.makeText(c, "Saved to Keep", Toast.LENGTH_SHORT).show();
@@ -96,7 +96,7 @@ final class KeepLink {
             }
         }
         if (System.currentTimeMillis() - startedAt < WAIT_MS) return false;
-        if (keepUp && !sample.isEmpty() && !root.findAccessibilityNodeInfosByText(sample).isEmpty()) {
+        if (keepUp && !sample.isEmpty() && holds(root)) {
             Diag.log(c, "Keep: the note is in its editor, which saves by itself");
             done(c);
         } else {
@@ -113,19 +113,17 @@ final class KeepLink {
         pendingUpTo = 0;
     }
 
-    private static boolean press(AccessibilityNodeInfo n, int depth, int[] count) {
-        if (n == null || depth > 25 || count[0]++ > 400) return false;
-        if (!n.isEditable() && (isSaveLabel(n.getText()) || isSaveLabel(n.getContentDescription()))) {
-            AccessibilityNodeInfo t = n;
-            for (int i = 0; i < 4 && t != null; i++) {
-                if (t.isClickable() && t.isEnabled()) {
-                    return t.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-                }
-                t = t.getParent();
-            }
-        }
-        for (int i = 0; i < n.getChildCount(); i++) {
-            if (press(n.getChild(i), depth + 1, count)) return true;
+    private static boolean holds(AccessibilityNodeInfo root) {
+        return Nodes.find(root, 400, n -> n.isEditable() && n.getText() != null
+                && n.getText().toString().contains(sample)) != null;
+    }
+
+    private static boolean press(AccessibilityNodeInfo root) {
+        AccessibilityNodeInfo t = Nodes.find(root, 400, n -> !n.isEditable()
+                && (isSaveLabel(n.getText()) || isSaveLabel(n.getContentDescription())));
+        for (int i = 0; i < 4 && t != null; i++) {
+            if (t.isClickable() && t.isEnabled()) return t.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            t = t.getParent();
         }
         return false;
     }

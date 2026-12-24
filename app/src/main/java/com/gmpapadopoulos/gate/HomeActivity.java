@@ -30,6 +30,9 @@ import java.util.Set;
  */
 public class HomeActivity extends Activity {
 
+    /** Going home ends a visit to a chat, also when Gate itself is the home screen. */
+    static volatile boolean showing;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<String[]> apps = new ArrayList<>(); // {package, label, normalized label}
 
@@ -131,6 +134,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        showing = true;
         refreshSetup();
         refreshToday();
         refreshVips();
@@ -141,6 +145,7 @@ public class HomeActivity extends Activity {
 
     @Override
     protected void onPause() {
+        showing = false;
         handler.removeCallbacks(clockTick);
         super.onPause();
     }

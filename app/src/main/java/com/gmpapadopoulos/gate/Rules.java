@@ -189,7 +189,8 @@ final class Rules {
     // ---- Feeds: an allowance per day, and moments when they are shut
 
     static long feedLeft(Context c) {
-        return Math.max(0, Config.get(c).feedMin * 60_000L - Stats.today(c, Stats.FEEDS));
+        long left = Config.get(c).feedMin * 60_000L - Stats.today(c, Stats.FEEDS);
+        return left < 30_000 ? 0 : left; // a last few seconds aren't worth asking about
     }
 
     /** Why feeds are shut right now, or null when the gate can open them. */

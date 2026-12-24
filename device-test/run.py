@@ -24,9 +24,8 @@ def post(what, who="Maria", n=1, pkg=WA):
 def covered(cls, *words):
     """This Gate screen is up and says all of this."""
     gate_up(cls, 8)
-    seen = until(lambda: texts(), 5)
     for w in words:
-        assert any(w.lower() in t.lower() for t in seen), f"'{w}' not in {seen}"
+        until(lambda: find(w), 10, 0.5, f"'{w}' on the Gate screen: {texts()[6:]}")
 
 
 def dump(pkg):
@@ -57,6 +56,19 @@ def _():
     tap("Back to what I was doing")
     time.sleep(2)
     assert top()[0] not in (IG, GATE), top()
+
+
+@test("Wanting company offers a call instead")
+def _():
+    fresh(wait=15, people="Maria, +306912345678", vips="Maria, +306912345678")
+    launch(IG)
+    covered("GateActivity", "Want some company")
+    tap("Want some company")
+    until(lambda: find("Call Maria"), 5, 1, "the call button")
+    shot("gate-company")
+    tap("Call Maria")
+    until(lambda: top()[0] == DIALER, 8, 0.5, "the phone app")
+    until(lambda: find("691") or find("69 1"), 8, 1, "the number")
 
 
 @test("Thirty tries: a blocked app never stays open")
@@ -92,6 +104,8 @@ def _():
     stays(IG, 20)
     shot("halfway-popup")
     gate_up("GateActivity", 70)
+    time.sleep(1)
+    shot("time-up")
     home()
     launch(IG)
     until(lambda: find("minutes of feeds are used"), 25, 2, "allowance used up")
@@ -129,7 +143,7 @@ def _():
 
 @test("WhatsApp: three openings, the fourth shuts it and the feeds")
 def _():
-    fresh(wait=3)
+    fresh(wait=3, loopOn=False)
     for i in range(3):
         launch(WA)
         stays(WA, 2)
@@ -282,7 +296,7 @@ def _():
 def _():
     fresh("07:20", morning_done=False, wait=3)
     launch(BANK)
-    gate_up("MorningActivity")
+    covered("MorningActivity", "Good morning")
     shot("morning")
     tap("What's on your mind")
     words = " ".join(["word%d" % i for i in range(30)])
@@ -322,7 +336,7 @@ def _():
 def _():
     fresh()
     sh(f"am start -n {GATE}/.HomeActivity")
-    gate_up("HomeActivity")
+    covered("HomeActivity", "Capture")
     shot("home")
     tap("A thought, a task")
     sh("input text 'buy%sstrings%sfor%sthe%sguitar'")
@@ -346,10 +360,12 @@ def _():
     wait_log("Gate quiet on")
     assert "didn't follow" not in diag(), diag()
     z = sh("dumpsys notification --zen 2>/dev/null || dumpsys notification")
-    for l in z.splitlines():
-        if "Gate" in l or "Policy" in l:
-            print("     ", l.strip()[:400])
-    print("      display:", sh("dumpsys color_display | grep -iA4 saturation | head -12"))
+    now = z.split("manualRule")[0]  # the first block is what is in force
+    for l in now.splitlines():
+        if "name=Gate" in l:
+            print("     ", l.strip()[:120], "...", re.sub(r".*(zenPolicy|deviceEffects)", r"\1", l)[:500])
+    assert now.count("name=Gate grey") == 1 and now.count("name=Gate quiet") == 1, "leftover modes"
+    assert re.search(r"name=Gate grey.*grayscale", now), "the grey mode has no grey in it"
     shot("grey-on")
     set_time("07:05", NEXT)
     wait_log("Gate quiet off")
@@ -493,11 +509,9 @@ def _():
 
 @test("With the computer step done, Gate switches itself back on")
 def _():
-    fresh("23:30")
     sh(f"pm grant {GATE} android.permission.WRITE_SECURE_SETTINGS")
     try:
-        sh(f"am start -n {GATE}/.HomeActivity")
-        time.sleep(1)
+        fresh("23:30")
         service(False)
         until(lambda: "GateService" in sh("settings get secure enabled_accessibility_services"), 75, 2, "switched back on")
     finally:
@@ -527,7 +541,7 @@ if FF in PKGS:
             nodes = screen()
             if find("Tabs Open", nodes):
                 return
-            for b in ("Continue", "Not now", "Skip", "Start browsing", "Close", "Dismiss", "Accept"):
+            for b in ("Cancel", "Continue", "Not now", "Skip", "Start browsing", "Close", "Dismiss", "Accept"):
                 n = find(b, nodes, exact=True)
                 if n:
                     print("    welcome page:", b)
@@ -649,7 +663,7 @@ if OLD and NEW:
 
 @test("After a restart Gate is back and a lock goes on")
 def _():
-    fresh(wait=3, state=lambda: lock("msg_" + WA, 20))
+    fresh(wait=3, morningOn=False, nightOn=False, state=lambda: lock("msg_" + WA, 20))
     adb("reboot", timeout=120)
     time.sleep(20)
     adb("wait-for-device", timeout=300)

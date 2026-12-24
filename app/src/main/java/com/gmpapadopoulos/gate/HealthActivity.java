@@ -68,8 +68,8 @@ public class HealthActivity extends Activity {
         col.addView(Ui.header(this, "Emergency exit"));
         col.addView(Ui.text(this,
                 "For something that can't wait. Everything but feeds opens for 30 minutes. The wait is 1 minute "
-                        + "the first time in a day, then 5, then 10. Calls, SMS, alarms, maps and your bank "
-                        + "never need this.", 14, false, true));
+                        + "the first time in a day, then 5, then 10. Calls, SMS, alarms and maps never "
+                        + "need this.", 14, false, true));
         exitBtn = Ui.secondary(this, "");
         exitBtn.setOnClickListener(v -> {
             exitReadyAt = SystemClock.elapsedRealtime() + Rules.exitWait(Rules.exitsToday(this)) * 1000L;
@@ -218,7 +218,7 @@ public class HealthActivity extends Activity {
         }
         String a = GateService.lastAddress;
         line(sb, "Last page in the browser", a.isEmpty() ? "none yet" : detailed ? a : "hidden");
-        line(sb, "Gate " + version(), "Android " + Build.VERSION.RELEASE);
+        sb.append("Gate ").append(version()).append(" on Android ").append(Build.VERSION.RELEASE);
         return sb.toString().trim();
     }
 

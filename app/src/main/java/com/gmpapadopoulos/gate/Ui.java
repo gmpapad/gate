@@ -41,7 +41,6 @@ final class Ui {
     static ScrollView screen(Context c, LinearLayout content) {
         ScrollView sv = new ScrollView(c);
         sv.setFillViewport(true);
-        sv.setClipToPadding(false);
         sv.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         insets(sv);

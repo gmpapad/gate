@@ -122,7 +122,11 @@ public class GateService extends AccessibilityService {
     private final Runnable lookTask = () -> safely("look at the screen", () -> look(true));
     private final Runnable verifyTask = () -> safely("check the Gate screen", this::verify);
     private final Runnable browserTask = () -> safely("check the browser", this::checkBrowser);
-    private final Runnable expiryTask = () -> safely("end a pass", () -> look(false));
+    private final Runnable expiryTask = () -> safely("end a pass", () -> {
+        countTime();
+        look(false);
+        checkBrowser();
+    });
     private final Runnable keepTask = this::watchKeep;
 
     private final BroadcastReceiver watcher = new BroadcastReceiver() {
@@ -205,13 +209,7 @@ public class GateService extends AccessibilityService {
         } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
             restartTicks();
         } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
-            Stats.add(this, Stats.UNLOCKS, 1);
-            // Unlocking straight into an app is an opening too, unless the screen was off for a moment.
-            if (SystemClock.elapsedRealtime() - screenOffAt > 30_000 && fg != null) {
-                leave();
-                sinceHome = true;
-                fg = "";
-            }
+            cameBack();
             lookSoon(300);
         } else if (Intent.ACTION_PACKAGE_ADDED.equals(action) || Intent.ACTION_PACKAGE_REMOVED.equals(action)) {
             Apps.forget();
@@ -220,6 +218,19 @@ public class GateService extends AccessibilityService {
             handler.postDelayed(() -> safely("put the modes back", () -> Modes.apply(this)), 400);
             lookSoon(600);
         }
+    }
+
+    /** The first moment the phone is in use again after the screen was off. */
+    private void cameBack() {
+        if (screenOffAt == 0) return;
+        long off = SystemClock.elapsedRealtime() - screenOffAt;
+        screenOffAt = 0;
+        Stats.add(this, Stats.UNLOCKS, 1);
+        // Unlocking straight into an app is an opening too, unless the screen was off for a moment.
+        if (off < 30_000 || fg == null) return;
+        leave();
+        sinceHome = true;
+        fg = "";
     }
 
     private void restartTicks() {
@@ -325,6 +336,7 @@ public class GateService extends AccessibilityService {
     private void look(boolean isOpening) {
         lookedAt = SystemClock.uptimeMillis();
         if (!usable()) return;
+        cameBack();
         String top = top();
         if (top == null) return;
         if (!top.equals(fg)) {
@@ -347,7 +359,10 @@ public class GateService extends AccessibilityService {
         fg = pkg;
         fgCls = cls;
         blocked = false;
-        if (pkg.equals(getPackageName())) return; // Gate's own screen, the site behind it stays noted
+        if (pkg.equals(getPackageName())) { // Gate's own screen, the site behind it stays noted
+            if (HomeActivity.showing) sinceHome = true;
+            return;
+        }
         blockedSite = null;
         site = null;
         webAppSince = 0;
@@ -473,6 +488,16 @@ public class GateService extends AccessibilityService {
             GateLog.add(this, GateLog.LOOP, label, null, Rules.BREAK_MIN);
         }
         return n;
+    }
+
+    /** After "Open" at the gate the app normally just reappears. If it doesn't, bring it back. */
+    void arrive(String pkg) {
+        handler.postDelayed(() -> safely("bring the app back", () -> {
+            String top = top();
+            if (top == null || !Apps.isHome(this, top) || !openNow(pkg)) return;
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) Ui.start(this, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }), 900);
     }
 
     // ---- Acting on it
@@ -755,10 +780,18 @@ public class GateService extends AccessibilityService {
         lastTickAt = now;
         stayMs += d;
         if (blocked || fg == null) return;
-        if (openFeed() != null) Stats.add(this, Stats.FEEDS, d);
+        Stats.add(this, Stats.FEEDS, feedTime(now - d, now));
         if (blockedSite == null && Apps.browser(this, fg) && !lastAddress.isEmpty()) {
             Stats.addSite(this, Config.cleanSite(lastAddress), d);
         }
+    }
+
+    /** How much of this stretch was spent in a feed that was open. Its time may have just run out. */
+    private long feedTime(long from, long to) {
+        String key = Config.get(this).mode(fg) == Config.WAIT ? fg
+                : site != null && Apps.browser(this, fg) ? "site:" + site : null;
+        Pass p = key == null ? null : passes.get(key);
+        return p == null ? 0 : Math.max(0, Math.min(to, p.end) - Math.max(from, p.start));
     }
 
     private void endStay() {
@@ -850,7 +883,7 @@ public class GateService extends AccessibilityService {
         guardCheckedAt = now;
         // Something Gate needs is missing: then these are the pages where you switch it on.
         if (!Rules.settingsClosed(this) || !Setup.missing(this).isEmpty()) return;
-        if (!GuardedPages.showing(getRootInActiveWindow())) return;
+        if (!GuardedPages.showing(this, getRootInActiveWindow())) return;
         Diag.log(this, "Closed Gate's page in Settings");
         performGlobalAction(GLOBAL_ACTION_BACK);
         Toast.makeText(this, "Gate's switches are closed right now. Ask for them in Gate's settings.",

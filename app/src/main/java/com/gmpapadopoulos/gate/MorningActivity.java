@@ -136,6 +136,7 @@ public class MorningActivity extends Activity {
         }
         if (!day.equals(Clock.today())) build(); // left open since yesterday
         if (since > 0) handler.post(tick);
+        refresh(); // back from Keep
     }
 
     @Override

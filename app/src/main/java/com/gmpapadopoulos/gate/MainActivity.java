@@ -403,7 +403,9 @@ public class MainActivity extends Activity {
         perDay(sb, "Unlocks", Stats.UNLOCKS, 1);
         perDay(sb, "Message openings", Stats.MESSAGES, 1);
         perDay(sb, "Minutes in feeds", Stats.FEEDS, 60_000);
-        sb.append("\nAt the gate you turned back ").append(back).append(" of ").append(back + opened).append(" times.");
+        if (back + opened > 0) {
+            sb.append("\nAt the gate you turned back ").append(back).append(" of ").append(back + opened).append(" times.");
+        }
         if (!reasons.isEmpty()) sb.append(" You mostly opened for: ").append(top(reasons)).append('.');
         sb.append("\nMorning rituals: ").append(n.getOrDefault(GateLog.MORNING_DONE, 0)).append(" of 7");
         sb.append("\nStudy focus: ").append(focus).append(" minutes");

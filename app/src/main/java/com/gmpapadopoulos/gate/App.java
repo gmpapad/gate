@@ -15,5 +15,7 @@ public class App extends Application {
         super.onCreate();
         ctx = this;
         Upgrade.run(this);
+        Modes.tidy(this);
+        Keeper.watch(this);
     }
 }

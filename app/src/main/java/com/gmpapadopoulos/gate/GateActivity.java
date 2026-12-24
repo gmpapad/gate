@@ -28,7 +28,8 @@ public class GateActivity extends Activity {
     static final String SHUT = "shut";
     static final String TIME_UP = "time up";
 
-    private static final String BORED = "Bored or avoiding something";
+    /** Often the real reason, and a feed is a poor answer to it. */
+    private static final String COMPANY = "Want some company";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -150,8 +151,11 @@ public class GateActivity extends Activity {
     }
 
     private void addQuestions(LinearLayout col, long left) {
+        LinearLayout calls = new LinearLayout(this);
+        calls.setOrientation(LinearLayout.VERTICAL);
         RadioGroup why = new RadioGroup(this);
-        for (String r : new String[]{"Post or reply", "Look something up", BORED, "Not sure"}) {
+        for (String r : new String[]{"Post or reply", "Look something up", COMPANY, "Avoiding something",
+                "Not sure"}) {
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
             rb.setText(r);
@@ -162,9 +166,13 @@ public class GateActivity extends Activity {
         why.setOnCheckedChangeListener((group, id) -> {
             RadioButton rb = group.findViewById(id);
             reason = rb == null ? null : rb.getText().toString();
+            calls.setVisibility(COMPANY.equals(reason) ? View.VISIBLE : View.GONE);
             refreshOpen();
         });
         col.addView(why, Ui.lp(this, 12));
+        Ui.addCallButtons(this, calls, this::finish);
+        calls.setVisibility(View.GONE);
+        col.addView(calls);
 
         RadioGroup time = new RadioGroup(this);
         time.setOrientation(LinearLayout.HORIZONTAL);
@@ -221,5 +229,7 @@ public class GateActivity extends Activity {
         GateService.arrivingPkg = pkg;
         GateService.arrivingAt = now;
         finish();
+        GateService g = GateService.instance;
+        if (g != null && site == null) g.arrive(pkg);
     }
 }

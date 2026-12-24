@@ -61,6 +61,8 @@ final class Nudge {
 
             LinearLayout row = new LinearLayout(svc);
             Button close = Ui.primary(svc, "Close it");
+            close.setTextSize(15);
+            close.setMinHeight(Ui.dp(svc, 54));
             close.setOnClickListener(v -> {
                 GateLog.add(svc, GateLog.NUDGE_CLOSED, target, null, 0);
                 remove();

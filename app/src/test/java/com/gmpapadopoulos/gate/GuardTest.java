@@ -50,7 +50,8 @@ public class GuardTest {
     @Test
     public void gatesOwnPageIsToldApartFromAListWithGateInIt() {
         assertTrue(GuardedPages.isHeading("com.android.settings:id/entity_header_title", "Gate", null));
-        assertTrue(GuardedPages.isHeading(null, null, "Gate"));
+        assertTrue(GuardedPages.isHeading("com.android.settings:id/collapsing_toolbar", null, "Gate"));
+        assertFalse(GuardedPages.isHeading(null, "Gate", null)); // a row in the list of all apps
         assertTrue(GuardedPages.isHeading("android:id/title", "Use Gate", null));
         assertFalse(GuardedPages.isHeading("android:id/title", "Gate", null));
         assertFalse(GuardedPages.isHeading(null, "Gateway", null));
