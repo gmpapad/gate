@@ -1,14 +1,12 @@
 package com.gmpapadopoulos.gate;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/** The decisions that don't need a phone: word counting, time windows, site and name cleanup. */
+/** The decisions that don't need a phone: word counting, site and name cleanup, calendar events. */
 public class LogicTest {
 
     @Test
@@ -25,28 +23,30 @@ public class LogicTest {
     }
 
     @Test
-    public void greyScreenRunsFrom2300To0830() {
-        assertFalse(Rules.grayAt(22 * 60 + 59));
-        assertTrue(Rules.grayAt(23 * 60));
-        assertTrue(Rules.grayAt(3 * 60));
-        assertTrue(Rules.grayAt(8 * 60 + 29));
-        assertFalse(Rules.grayAt(8 * 60 + 30));
-        assertFalse(Rules.grayAt(12 * 60));
-    }
-
-    @Test
-    public void nightLockRunsFrom03To07() {
-        assertFalse(Rules.nightAt(2));
-        assertTrue(Rules.nightAt(3));
-        assertTrue(Rules.nightAt(6));
-        assertFalse(Rules.nightAt(7));
-    }
-
-    @Test
     public void siteNamesAreCleanedUp() {
         assertEquals("instagram.com", Config.cleanSite("https://www.instagram.com/reels/abc?x=1"));
         assertEquals("youtube.com", Config.cleanSite("m.youtube.com/watch"));
         assertEquals("vinted", Config.cleanSite("  Vinted "));
+    }
+
+    @Test
+    public void aSiteOnTheListCoversItsSubdomainsButNotItsLookalikes() {
+        Config.Snapshot s = new Config.Snapshot();
+        s.sites = java.util.Arrays.asList("instagram.com", "x.com", "vinted");
+        assertEquals("instagram.com", s.matchSite("https://www.instagram.com/reels/"));
+        assertEquals("instagram.com", s.matchSite("help.instagram.com"));
+        assertEquals("vinted", s.matchSite("www.vinted.fr/items"));
+        assertNull(s.matchSite("netflix.com"));
+        assertNull(s.matchSite("notinstagram.com"));
+        assertNull(s.matchSite(""));
+    }
+
+    @Test
+    public void phoneNumbersKeepTheirCountryCode() {
+        assertEquals("+306912345678", Config.phone(" +30 691 234 5678"));
+        assertEquals("+32470123456", Config.phone("0032 470 12 34 56"));
+        assertEquals("0470123456", Config.phone("0470/12.34.56"));
+        assertEquals("", Config.phone("no number"));
     }
 
     @Test

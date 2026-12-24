@@ -86,6 +86,24 @@ public class BrowserPaceTest {
     }
 
     @Test
+    public void switchingToPrivateTabsIsNotOpeningThem() {
+        TabPace p = new TabPace();
+        p.see("a.com", 0, 0);
+        p.otherTabs();
+        assertEquals(0, p.see(null, 12, 1_000));
+        assertEquals(1, p.see(null, 13, 5_000));
+    }
+
+    @Test
+    public void onlyTheRealAddressBarIsRead() {
+        assertTrue(Browsers.isAddressId("org.mozilla.firefox:id/mozac_browser_toolbar_url_view"));
+        assertTrue(Browsers.isAddressId("com.android.chrome:id/url_bar"));
+        assertFalse(Browsers.isAddressId("recent.tab.url")); // "Jump back in" on Firefox's start page
+        assertFalse(Browsers.isAddressId("tab.url")); // a tab in the overview
+        assertFalse(Browsers.isAddressId(null));
+    }
+
+    @Test
     public void popupsAreDueAtLongStretchesOnly() {
         assertTrue(Nudge.due(true, 10));
         assertTrue(Nudge.due(true, 25));

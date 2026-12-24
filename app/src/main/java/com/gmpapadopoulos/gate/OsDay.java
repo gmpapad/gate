@@ -8,7 +8,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.CalendarContract;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -34,7 +33,7 @@ final class OsDay {
     /** Null when there is no permission or no event for today. */
     static OsDay today(Context c) {
         if (!allowed(c)) return null;
-        long day = LocalDate.now().toEpochDay() + 2440588L; // Julian day number, as the calendar uses
+        long day = Clock.day().toEpochDay() + 2440588L; // Julian day number, as the calendar uses
         Uri.Builder b = CalendarContract.Instances.CONTENT_BY_DAY_URI.buildUpon();
         ContentUris.appendId(b, day);
         ContentUris.appendId(b, day);
@@ -44,7 +43,8 @@ final class OsDay {
                 OsDay d = fromEvent(cur.getString(0), cur.getString(1));
                 if (d != null) return d;
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Diag.e(c, "read the calendar", t);
         }
         return null;
     }

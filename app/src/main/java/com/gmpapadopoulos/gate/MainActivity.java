@@ -1,11 +1,11 @@
 package com.gmpapadopoulos.gate;
 
+import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.app.NotificationManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,188 +22,181 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
-/** Settings and the weekly view. */
+/** How the last week went, and all settings. Closed during Gate's own hours, with a way in that takes ten minutes. */
 public class MainActivity extends Activity {
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final DateTimeFormatter DAY_TIME = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.ENGLISH);
 
-    private TextView notifStatus;
-    private TextView a11yStatus;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Runnable> refreshers = new ArrayList<>();
+
+    private View openRoot;
+    private View closedRoot;
+    private boolean showingOpen;
+    private TextView closedInfo;
+    private Button closedBtn;
+
+    private LinearLayout setup;
+    private LinearLayout siteTime;
+    private TextView week;
+    private TextView log;
+    private TextView travelInfo;
+    private Switch travel;
     private TextView appsSummary;
-    private TextView addrText;
-    private TextView weekText;
-    private TextView recentText;
+    private Button notesBtn;
+    private TextView osStatus;
+    private TextView adminStatus;
+    private EditText sites;
+    private EditText feedMin;
+    private EditText waitSec;
     private EditText people;
     private EditText threshold;
-    private EditText sites;
-    private EditText waitSec;
-    private Switch travel;
-    private TextView travelInfo;
-    private Button pauseBtn;
+    private EditText instead;
     private EditText docUrl;
     private EditText osUrl;
-    private TextView osStatus;
-    private Button notesBtn;
-    private TextView grayStatus;
-    private TextView adminStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Rules.init(this);
+        closedRoot = closedScreen();
+    }
+
+    // ---- Open or closed
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        showingOpen = false; // draw it fresh, other parts of Gate may have changed something
+        openRoot = null;
+        clock.run();
+    }
+
+    @Override
+    protected void onPause() {
+        handler.removeCallbacksAndMessages(null);
+        if (showingOpen) saveFields();
+        super.onPause();
+    }
+
+    /** Checks every second whether the settings may be open. 23:00 can come while you are in here. */
+    private final Runnable clock = new Runnable() {
+        @Override
+        public void run() {
+            boolean closed = Rules.settingsClosed(MainActivity.this);
+            if (!closed && !showingOpen) {
+                openRoot = openScreen();
+                setContentView(openRoot);
+                showingOpen = true;
+                refresh();
+            } else if (closed && (showingOpen || openRoot == null && closedRoot.getParent() == null)) {
+                if (showingOpen) saveFields();
+                showingOpen = false;
+                setContentView(closedRoot);
+            }
+            if (closed) refreshClosed();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private View closedScreen() {
         LinearLayout col = Ui.column(this);
-        mainRoot = Ui.screen(this, col);
-        setContentView(mainRoot);
+        col.setGravity(Gravity.CENTER_VERTICAL);
+        col.addView(Ui.text(this, "Gate's settings are closed.", 26, true, false));
+        closedInfo = Ui.text(this, "", 16, false, false);
+        col.addView(closedInfo, Ui.lp(this, 8));
+        closedBtn = Ui.primary(this, "Ask to open them (10 minute wait)");
+        closedBtn.setOnClickListener(v -> {
+            Rules.askSettings(this);
+            refreshClosed();
+        });
+        col.addView(closedBtn, Ui.lp(this, 20));
+        Button notes = Ui.secondary(this, "Notes");
+        notes.setOnClickListener(v -> Notes.showDialog(this, null));
+        col.addView(notes, Ui.lp(this, 8));
+        Button health = Ui.secondary(this, "Health and emergency exit");
+        health.setOnClickListener(v -> Ui.start(this, new Intent(this, HealthActivity.class)));
+        col.addView(health);
+        return Ui.screen(this, col);
+    }
 
+    private void refreshClosed() {
+        long sec = (Rules.settingsOpenIn(this) + 999) / 1000;
+        closedBtn.setEnabled(sec == 0);
+        closedInfo.setText(sec > 0
+                ? String.format(Locale.ROOT, "Opening in %d:%02d. They stay open for 5 minutes after that. "
+                + "You can leave this screen.", sec / 60, sec % 60)
+                : "From 23:00 to 08:30, during a break, focus or shut messages, and for 10 minutes after "
+                + "Gate stopped you, changes wait 10 minutes. The wait outlasts most urges.");
+    }
+
+    // ---- The settings themselves
+
+    private View openScreen() {
+        refreshers.clear();
+        LinearLayout col = Ui.column(this);
         col.addView(Ui.text(this, "Gate", 32, true, false));
-        col.addView(Ui.text(this, "Your phone asks what you came for.", 16, false, true));
+        setup = new LinearLayout(this);
+        setup.setOrientation(LinearLayout.VERTICAL);
+        col.addView(setup);
 
-        // Setup
-        col.addView(Ui.header(this, "Setup"));
-        notifStatus = Ui.text(this, "", 15, false, false);
-        col.addView(notifStatus);
-        Button nb = Ui.secondary(this, "Open notification access");
-        nb.setOnClickListener(v -> openNotificationAccess());
-        col.addView(nb);
+        col.addView(Ui.header(this, "Your week"));
+        week = Ui.text(this, "", 15, false, false);
+        col.addView(week);
 
-        a11yStatus = Ui.text(this, "", 15, false, false);
-        col.addView(a11yStatus, Ui.lp(this, 8));
-        Button ab = Ui.secondary(this, "Open accessibility settings");
-        ab.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        col.addView(ab);
+        col.addView(Ui.header(this, "Where your browser time went"));
+        siteTime = new LinearLayout(this);
+        siteTime.setOrientation(LinearLayout.VERTICAL);
+        col.addView(siteTime);
 
-        col.addView(Ui.text(this,
-                "If Android says a setting is restricted: open App info, tap the three dots in the top "
-                        + "right corner, choose \"Allow restricted settings\", then try again.",
-                13, false, true), Ui.lp(this, 8));
-        Button info = Ui.secondary(this, "Open App info");
-        info.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getPackageName()))));
-        col.addView(info);
-
-        // Daily rules
-        col.addView(Ui.header(this, "Daily rules"));
-        col.addView(Ui.text(this,
-                "You can switch a rule off only outside its own hours, so 3 a.m. you can't undo it.",
-                14, false, true));
-        col.addView(ruleSwitch("Night lock, 03:00 to 07:00 (150 typed words to unlock)", "nightOn",
-                () -> !Rules.nightWindow()));
-        col.addView(ruleSwitch("Morning ritual: write 120 words, sit for 7 minutes", "morningOn",
-                () -> !Rules.morningActive(this)));
-        col.addView(ruleSwitch("Rapid use: 5 openings in 3 minutes start a 3 minute break", "loopOn",
-                () -> !Rules.cooldownActive(this)));
-        col.addView(ruleSwitch("Browser pace: 10 new tabs or sites in a minute start the same break", "tabsOn",
-                () -> !Rules.cooldownActive(this)));
-        col.addView(ruleSwitch("Popups while you're in it, before a limit and on long stays", "nudgeOn",
-                () -> true));
-        col.addView(ruleSwitch("Grey screen, 23:00 to 08:30", "grayOn", () -> !Rules.grayWindow()));
-        grayStatus = Ui.text(this, "", 13, false, true);
-        grayStatus.setTextIsSelectable(true);
-        col.addView(grayStatus);
-
-        adminStatus = Ui.text(this, "", 14, false, false);
-        col.addView(adminStatus, Ui.lp(this, 8));
-        Button admin = Ui.secondary(this, "Turn on uninstall protection");
-        admin.setOnClickListener(v -> safeStart(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, new ComponentName(this, AdminReceiver.class))
-                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Stops Gate from being uninstalled on impulse. You can still turn this off in Settings.")));
-        col.addView(admin);
-        Button homeBtn = Ui.secondary(this, "Use Gate as my home screen");
-        homeBtn.setOnClickListener(v -> safeStart(new Intent(Settings.ACTION_HOME_SETTINGS)));
-        col.addView(homeBtn);
-        Button healthBtn = Ui.secondary(this, "Health and test: what Gate sees right now");
-        healthBtn.setOnClickListener(v -> startActivity(new Intent(this, HealthActivity.class)));
-        col.addView(healthBtn);
-
-        // People
-        col.addView(Ui.header(this, "Your people"));
-        col.addView(Ui.text(this,
-                "One person per line, spelled the way the name shows in your chat list. During study "
-                        + "focus, WhatsApp and Messenger open only when one of them has written.",
-                14, false, true));
-        col.addView(Ui.text(this,
-                "WhatsApp and Messenger open freely, up to 3 times in 10 minutes each. The 4th open shuts "
-                        + "that app for 20 minutes, and Instagram, YouTube and your other gated apps and sites "
-                        + "shut with it. Calls always ring through.",
-                14, false, true), Ui.lp(this, 6));
-        people = Ui.field(this, "Maria\nMom", true, false);
-        people.setText(Config.peopleCombinedRaw(this));
-        col.addView(people);
-        col.addView(Ui.text(this, "Or when a single chat has at least this many new messages:",
-                14, false, true), Ui.lp(this, 8));
-        threshold = Ui.field(this, "10", false, true);
-        threshold.setText(String.valueOf(Config.get(this).threshold));
-        col.addView(threshold);
-
-        // Notes
-        col.addView(Ui.header(this, "Notes"));
-        col.addView(Ui.text(this,
-                "Notes from breaks, the Gate home screen and the morning journal are collected here, "
-                        + "each with the time and where it came from. With the switch on, each one also "
-                        + "goes to Google Keep: Gate opens Keep's new note and presses Save for you.",
-                14, false, true));
-        col.addView(ruleSwitch("Send every note to Google Keep", "keepOn", () -> true));
-        col.addView(Ui.text(this, "Prefer a Google Doc? Its link, for copy and paste:", 14, false, true), Ui.lp(this, 6));
-        docUrl = Ui.field(this, "https://docs.google.com/document/d/...", false, false);
-        docUrl.setText(Config.docUrl(this));
-        col.addView(docUrl);
-        notesBtn = Ui.secondary(this, "");
-        notesBtn.setOnClickListener(v -> Notes.showDialog(this, this::refreshNotesBtn));
-        col.addView(notesBtn, Ui.lp(this, 6));
-        refreshNotesBtn();
-
-        // Michalis OS
-        col.addView(Ui.header(this, "Michalis OS"));
-        col.addView(Ui.text(this,
-                "Gate's home screen can show today's outcome and tasks from your Michalis OS brief, and "
-                        + "open the dashboard. The brief leaves a calendar event starting with [OS]. Gate "
-                        + "reads it from the calendar on your phone, so Gate still needs no internet.",
-                14, false, true));
-        osUrl = Ui.field(this, "https://claude.ai/artifact/...", false, false);
-        osUrl.setText(Config.osUrl(this));
-        col.addView(osUrl, Ui.lp(this, 6));
-        osStatus = Ui.text(this, "", 14, false, false);
-        col.addView(osStatus, Ui.lp(this, 6));
-        Button osAllow = Ui.secondary(this, "Allow calendar access");
-        osAllow.setOnClickListener(v -> requestPermissions(
-                new String[]{android.Manifest.permission.READ_CALENDAR}, 7));
-        col.addView(osAllow);
-
-        // Apps
-        col.addView(Ui.header(this, "Apps behind the gate"));
-        appsSummary = Ui.text(this, "", 14, false, false);
-        col.addView(appsSummary);
-        Button choose = Ui.secondary(this, "Choose apps");
-        choose.setOnClickListener(v -> startActivity(new Intent(this, AppsActivity.class)));
-        col.addView(choose);
-
-        // Sites
-        col.addView(Ui.header(this, "Sites in your browser"));
-        col.addView(Ui.text(this,
-                "One per line. A name without a dot, like vinted, covers every country version. "
-                        + "Add the news sites you drift to.",
-                14, false, true));
+        col.addView(Ui.header(this, "Feeds"));
+        col.addView(note("Instagram, YouTube, Vinted and the like, as apps and as sites. The gate asks what you "
+                + "came for and opens for a few minutes. They are shut from 23:00 to 08:30, during focus, and "
+                + "when the day's minutes are used."));
+        col.addView(note("Minutes per day for all feeds together. 0 switches them off."));
+        feedMin = number(Config.get(this).feedMin);
+        col.addView(feedMin);
+        col.addView(note("Seconds to wait before a feed opens"));
+        waitSec = number(Config.get(this).waitSec);
+        col.addView(waitSec);
+        col.addView(note("Sites, one per line. A name without a dot, like vinted, covers every country."));
         sites = Ui.field(this, "instagram.com", true, false);
         sites.setText(Config.sitesRaw(this));
         col.addView(sites);
-        addrText = Ui.text(this, "", 13, false, true);
-        col.addView(addrText);
+        appsSummary = Ui.text(this, "", 14, false, false);
+        col.addView(appsSummary, Ui.lp(this, 8));
+        Button choose = Ui.secondary(this, "Choose apps");
+        choose.setOnClickListener(v -> Ui.start(this, new Intent(this, AppsActivity.class)));
+        col.addView(choose);
 
-        // Wait
-        col.addView(Ui.header(this, "The wait"));
-        col.addView(Ui.text(this, "Seconds before \"Open anyway\" works:", 14, false, true));
-        waitSec = Ui.field(this, "15", false, true);
-        waitSec.setText(String.valueOf(Config.get(this).waitSec));
-        col.addView(waitSec);
+        col.addView(Ui.header(this, "Messages"));
+        col.addView(note("WhatsApp and Messenger open freely, 3 times in 10 minutes. The 4th time shuts them for "
+                + "20 minutes, and feeds with them. Calls always ring. A message from one of your people always "
+                + "opens the chat and never counts."));
+        col.addView(note("Your people, one per line, spelled like in your chat list. Add a number with its country "
+                + "code for a call button on Gate's screens."));
+        people = Ui.field(this, "Mum, +30 69...\nMaria", true, false);
+        people.setText(Config.peopleCombinedRaw(this));
+        col.addView(people);
+        col.addView(note("A chat also gets through once it has this many new messages"));
+        threshold = number(Config.get(this).threshold);
+        col.addView(threshold);
+
+        col.addView(Ui.header(this, "What to do instead"));
+        col.addView(note("One per line. Gate shows one of these when it stops you."));
+        instead = Ui.field(this, "Walk around the block", true, false);
+        instead.setText(Config.insteadRaw(this));
+        col.addView(instead);
 
         Button save = Ui.primary(this, "Save");
         save.setOnClickListener(v -> {
@@ -211,169 +204,114 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
             refresh();
         });
-        col.addView(save, Ui.lp(this, 20));
+        col.addView(save, Ui.lp(this, 16));
 
-        // Modes
-        col.addView(Ui.header(this, "Modes"));
+        col.addView(Ui.header(this, "Rules"));
+        rule(col, "Night lock, 03:00 to 07:00. 150 typed words open it early", "nightOn", () -> !Rules.nightActive(this));
+        rule(col, "Morning ritual: write 120 words, sit for 7 minutes", "morningOn", () -> !Rules.morningActive(this));
+        rule(col, "Fast switching: 5 openings in 3 minutes start a 3 minute break", "loopOn", () -> !Locks.on(this, Locks.BREAK));
+        rule(col, "Fast browsing: 10 new tabs or sites in a minute start the same break", "tabsOn", () -> !Locks.on(this, Locks.BREAK));
+        rule(col, "Popups while you're in it", "nudgeOn", () -> true);
+        rule(col, "Grey screen, 23:00 to 08:30", "grayOn", () -> true);
+        rule(col, "Quiet nights, 23:00 to 07:00: notifications stay silent, every call rings", "quietOn", () -> true);
+
+        col.addView(Ui.header(this, "Travel"));
         travel = new Switch(this);
-        travel.setText("Travel mode: no message limits for 24 hours");
+        travel.setText("No message limits for 24 hours");
         travel.setTextSize(15);
-        travel.setChecked(System.currentTimeMillis() < Rules.travelUntil(this));
-        travel.setOnCheckedChangeListener((b, on) -> {
-            boolean active = System.currentTimeMillis() < Rules.travelUntil(this);
-            if (on == active) return;
-            if (!on) {
-                Rules.endTravel(this);
-            } else {
-                String no = Rules.travelBlocked(this);
-                if (no != null) {
-                    b.setChecked(false);
-                    Toast.makeText(this, no, Toast.LENGTH_LONG).show();
-                } else {
-                    Rules.startTravel(this);
-                }
-            }
-            refresh();
-        });
-        col.addView(travel, Ui.lp(this, 4));
-        travelInfo = Ui.text(this, "", 13, false, true);
+        travel.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        travel.setOnClickListener(v -> toggleTravel());
+        col.addView(travel);
+        travelInfo = note("");
         col.addView(travelInfo);
-        pauseBtn = Ui.secondary(this, "");
-        pauseBtn.setOnClickListener(v -> onPauseClicked());
-        col.addView(pauseBtn, Ui.lp(this, 8));
 
-        // Week
-        col.addView(Ui.header(this, "Last 7 days"));
-        weekText = Ui.text(this, "", 15, false, false);
-        col.addView(weekText);
-        col.addView(Ui.header(this, "Recent"));
-        recentText = Ui.text(this, "", 14, false, true);
-        col.addView(recentText);
+        col.addView(Ui.header(this, "Notes"));
+        rule(col, "Send every note to Google Keep", "keepOn", () -> true);
+        notesBtn = Ui.secondary(this, "");
+        notesBtn.setOnClickListener(v -> Notes.showDialog(this, this::refresh));
+        col.addView(notesBtn);
+        col.addView(note("Prefer a Google Doc? Its link, for copy and paste:"));
+        docUrl = Ui.field(this, "https://docs.google.com/document/d/...", false, false);
+        docUrl.setText(Config.docUrl(this));
+        col.addView(docUrl);
 
-        col.addView(Ui.text(this,
-                "Gate has no internet access. Notes and reports leave this phone only when you copy or send them yourself.", 12, false, true),
-                Ui.lp(this, 24));
-    }
-
-    private View mainRoot;
-    private TextView lockInfo;
-    private Button lockBtn;
-    private View lockRoot;
-
-    private void buildLockScreen() {
-        LinearLayout lc = Ui.column(this);
-        lc.setGravity(Gravity.CENTER_VERTICAL);
-        lc.setMinimumHeight(getResources().getDisplayMetrics().heightPixels - Ui.dp(this, 120));
-        lc.addView(Ui.text(this, "Gate's settings are closed.", 26, true, false));
-        lockInfo = Ui.text(this, "", 16, false, false);
-        lc.addView(lockInfo, Ui.lp(this, 8));
-        lockBtn = Ui.primary(this, "Ask to open them (10 minute wait)");
-        lockBtn.setOnClickListener(v -> {
-            Rules.requestSettingsUnlock(this);
-            updateLock();
-        });
-        lc.addView(lockBtn, Ui.lp(this, 20));
-        Button health = Ui.secondary(this, "Health and test");
-        health.setOnClickListener(v -> startActivity(new Intent(this, HealthActivity.class)));
-        lc.addView(health, Ui.lp(this, 8));
-        lockRoot = Ui.screen(this, lc);
-    }
-
-    private void updateLock() {
-        long now = System.currentTimeMillis();
-        boolean locked = Rules.settingsLocked(this, now);
-        if (!locked) {
-            if (mainRoot != null && lockRoot != null && lockRoot.getParent() != null) {
-                setContentView(mainRoot);
-                refresh();
-            }
-            return;
+        col.addView(Ui.header(this, "Michalis OS"));
+        col.addView(note("Gate's home shows today's outcome from a calendar event that starts with [OS]."));
+        osUrl = Ui.field(this, "https://claude.ai/artifact/...", false, false);
+        osUrl.setText(Config.osUrl(this));
+        col.addView(osUrl);
+        osStatus = note("");
+        col.addView(osStatus);
+        if (!OsDay.allowed(this)) {
+            Button cal = Ui.secondary(this, "Allow calendar access");
+            cal.setOnClickListener(v -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 7));
+            col.addView(cal);
         }
-        if (lockRoot == null) buildLockScreen();
-        if (lockRoot.getParent() == null) {
-            saveFieldsIfPossible();
-            setContentView(lockRoot);
-        }
-        long opens = Rules.settingsOpensAt(this);
-        if (opens > 0) {
-            long sec = Math.max(0, (opens - now) / 1000);
-            lockInfo.setText("Opening in " + (sec / 60) + ":" + String.format(java.util.Locale.ROOT, "%02d", sec % 60)
-                    + ". They stay open for 5 minutes after that.");
-            lockBtn.setEnabled(false);
-        } else {
-            lockInfo.setText("Between 23:00 and 08:30, and during a break, changes wait 10 minutes. "
-                    + "That is on purpose.");
-            lockBtn.setEnabled(true);
-        }
-        handler.removeCallbacks(lockTick);
-        handler.postDelayed(lockTick, 1000);
+
+        col.addView(Ui.header(this, "Protection"));
+        adminStatus = note("");
+        col.addView(adminStatus);
+        Button admin = Ui.secondary(this, "Turn on uninstall protection");
+        admin.setOnClickListener(v -> Ui.start(this, new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, new ComponentName(this, AdminReceiver.class))
+                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Gate can't be uninstalled on impulse. You can switch this off in Settings.")));
+        col.addView(admin);
+        Button home = Ui.secondary(this, "Use Gate as my home screen");
+        home.setOnClickListener(v -> Ui.start(this, new Intent(Settings.ACTION_HOME_SETTINGS)));
+        col.addView(home);
+        Button health = Ui.secondary(this, "Health and emergency exit");
+        health.setOnClickListener(v -> Ui.start(this, new Intent(this, HealthActivity.class)));
+        col.addView(health);
+
+        col.addView(Ui.header(this, "Log"));
+        log = Ui.text(this, "", 14, false, true);
+        col.addView(log);
+        col.addView(Ui.text(this, "Gate has no internet access. Notes and reports leave this phone only when you "
+                + "send them.", 12, false, true), Ui.lp(this, 24));
+        return Ui.screen(this, col);
     }
 
-    private final Runnable lockTick = this::updateLock;
-
-    private void saveFieldsIfPossible() {
-        try {
-            saveFields();
-        } catch (Throwable ignored) {
-        }
+    private TextView note(String s) {
+        return Ui.text(this, s, 14, false, true);
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        refresh();
-        updateLock();
+    private EditText number(int value) {
+        EditText e = Ui.field(this, "", false, true);
+        e.setText(String.valueOf(value));
+        return e;
     }
 
-    @Override
-    protected void onPause() {
-        handler.removeCallbacks(lockTick);
-        saveFields();
-        super.onPause();
-    }
-
-    @Override
-    protected void onDestroy() {
-        handler.removeCallbacksAndMessages(null);
-        super.onDestroy();
-    }
-
-    private Switch ruleSwitch(String label, String key, java.util.function.BooleanSupplier canTurnOff) {
+    private void rule(LinearLayout col, String label, String key, BooleanSupplier canTurnOff) {
         Switch sw = new Switch(this);
         sw.setText(label);
         sw.setTextSize(15);
         sw.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        sw.setChecked(Rules.st(this) != null && isOn(key));
-        sw.setOnCheckedChangeListener((b, on) -> {
+        sw.setOnClickListener(v -> {
+            boolean on = sw.isChecked();
             if (!on && !canTurnOff.getAsBoolean()) {
-                b.setChecked(true);
-                Toast.makeText(this, "Not during its own hours. Try again later.", Toast.LENGTH_LONG).show();
+                sw.setChecked(true);
+                Toast.makeText(this, "Not while it is active.", Toast.LENGTH_LONG).show();
                 return;
             }
-            if (on && key.equals("morningOn") && !isOn(key)) Rules.markMorningDone(this);
+            if (on && key.equals("morningOn")) Rules.markMorningDone(this); // starts tomorrow
             Config.setFlag(this, key, on);
+            Modes.apply(this);
             refresh();
         });
-        return sw;
+        refreshers.add(() -> sw.setChecked(Config.flag(this, key)));
+        col.addView(sw);
     }
 
-    private boolean isOn(String key) {
-        Config.Snapshot s = Config.get(this);
-        switch (key) {
-            case "nightOn": return s.nightOn;
-            case "morningOn": return s.morningOn;
-            case "loopOn": return s.loopOn;
-            case "tabsOn": return s.tabsOn;
-            case "nudgeOn": return s.nudgeOn;
-            case "keepOn": return s.keepOn;
-            default: return s.grayOn;
+    private void toggleTravel() {
+        if (!travel.isChecked()) {
+            Locks.clear(this, Locks.TRAVEL);
+        } else {
+            String no = Rules.travelBlocked(this);
+            if (no == null) Rules.startTravel(this);
+            else Toast.makeText(this, no, Toast.LENGTH_LONG).show();
         }
-    }
-
-    private void refreshNotesBtn() {
-        if (notesBtn == null) return;
-        int n = Notes.unsent(this).size();
-        notesBtn.setText(n == 0 ? "Notes" : "Notes (" + n + " to send)");
+        refresh();
     }
 
     private void saveFields() {
@@ -381,295 +319,182 @@ public class MainActivity extends Activity {
         Config.savePeopleCombined(this, people.getText().toString());
         Config.setDocUrl(this, docUrl.getText().toString());
         Config.setOsUrl(this, osUrl.getText().toString());
-        Config.save(this,
-                Config.peopleRaw(this),
-                sites.getText().toString(),
+        Config.save(this, sites.getText().toString(), instead.getText().toString(),
                 Math.max(2, Ui.parseInt(threshold.getText().toString(), 10)),
-                Math.max(3, Ui.parseInt(waitSec.getText().toString(), 15)));
+                Math.max(3, Math.min(120, Ui.parseInt(waitSec.getText().toString(), 15))),
+                Ui.parseInt(feedMin.getText().toString(), Config.DEFAULT_FEED_MIN));
     }
+
+    // ---- Keeping it up to date
 
     private void refresh() {
-        refreshNotesBtn();
-        if (osStatus != null) {
-            OsDay od = OsDay.allowed(this) ? OsDay.today(this) : null;
-            osStatus.setText(!OsDay.allowed(this)
-                    ? "Calendar access: off."
-                    : od != null ? "Calendar access: on. Found today's brief: " + od.outcome
-                    : "Calendar access: on. No [OS] event for today yet.");
+        if (!showingOpen) return;
+        for (Runnable r : refreshers) r.run();
+
+        setup.removeAllViews();
+        List<Setup.Item> missing = Setup.missing(this);
+        for (Setup.Item i : missing) {
+            setup.addView(Ui.text(this, i.what, 15, true, false), Ui.lp(this, 8));
+            Button fix = Ui.primary(this, i.button);
+            fix.setOnClickListener(v -> Ui.start(this, i.fix));
+            setup.addView(fix);
         }
-        boolean notifOn = false;
-        try {
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            notifOn = nm.isNotificationListenerAccessGranted(new ComponentName(this, NotifWatcher.class));
-        } catch (Throwable ignored) {
-        }
-        notifStatus.setText(notifOn
-                ? "Notification access: on"
-                : "Notification access: off. Gate can't see who wrote until you turn it on.");
-
-        boolean a11yOn = isAccessibilityOn();
-        a11yStatus.setText(a11yOn
-                ? "Gate service: on"
-                : "Gate service: off. Turn on \"Gate\" under Accessibility, in Downloaded apps.");
-
-        // Apps summary
-        Config.Snapshot s = Config.get(this);
-        StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, Integer> e : s.modes.entrySet()) {
-            if (!Ui.installed(this, e.getKey())) continue;
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(Ui.label(this, e.getKey())).append(": ")
-                    .append(e.getValue() == Config.PEOPLE ? "3 opens in 10 minutes" : e.getValue() == Config.ALWAYS ? "always open" : "wait and say why");
-        }
-        appsSummary.setText(sb.length() == 0 ? "No apps yet." : sb.toString());
-
-        String addr = GateService.lastAddress;
-        addrText.setText(addr == null || addr.isEmpty()
-                ? "Gate hasn't read a browser address yet. Open a site and come back here to check."
-                : "Last address Gate saw in your browser: " + addr);
-
-        grayStatus.setText(Gray.possible(this)
-                ? "Grey screen: ready."
-                : android.os.Build.VERSION.SDK_INT >= 35
-                ? "Grey screen: off until you allow Do Not Disturb access for Gate, under Health and test."
-                : "Grey screen needs a one-time permission from a computer. With the phone plugged in "
-                        + "and USB debugging on, run:\nadb shell pm grant " + getPackageName()
-                        + " android.permission.WRITE_SECURE_SETTINGS");
-        DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
-        boolean admin = dpm != null && dpm.isAdminActive(new ComponentName(this, AdminReceiver.class));
-        adminStatus.setText(admin ? "Uninstall protection: on" : "Uninstall protection: off");
-
-        String noTravel = Rules.travelBlocked(this);
-        boolean onTrip = System.currentTimeMillis() < Rules.travelUntil(this);
-        travel.setChecked(onTrip);
-        travelInfo.setText(onTrip ? "On until " + new SimpleDateFormat("EEE HH:mm", Locale.getDefault())
-                .format(new Date(Rules.travelUntil(this))) + "."
-                : noTravel != null ? noTravel
-                : "4 times a month, at most twice in 14 days. Two travel days in a row are fine.");
-        refreshPause();
-        refreshWeek();
-    }
-
-    private boolean isAccessibilityOn() {
-        String enabled = Settings.Secure.getString(getContentResolver(),
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (enabled == null) return false;
-        ComponentName cn = new ComponentName(this, GateService.class);
-        return enabled.contains(cn.flattenToString()) || enabled.contains(cn.flattenToShortString());
-    }
-
-    private void openNotificationAccess() {
-        Intent i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                        new ComponentName(this, NotifWatcher.class).flattenToString());
-        if (!safeStart(i)) safeStart(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-    }
-
-    private boolean safeStart(Intent i) {
-        try {
-            startActivity(i);
-            return true;
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private void refreshPause() {
-        Config.Snapshot s = Config.get(this);
-        if (s.paused()) {
-            String until = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(s.pauseUntil));
-            pauseBtn.setText("Paused until " + until + ". Tap to resume now.");
+        if (!missing.isEmpty()) {
+            setup.addView(note("If Android calls a setting restricted: App info, three dots at the top right, "
+                    + "\"Allow restricted settings\", then try again."));
+            Button info = Ui.secondary(this, "Open App info");
+            info.setOnClickListener(v -> Ui.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()))));
+            setup.addView(info);
         } else {
-            int left = Rules.pausesLeft(this);
-            pauseBtn.setText(left > 0 ? "Pause for 30 minutes (" + left + " left today)"
-                    : "Both pauses for today are used");
+            setup.addView(note("Everything Gate needs is on."));
         }
+
+        StringBuilder apps = new StringBuilder();
+        for (String p : AppsActivity.gated(this)) {
+            if (apps.length() > 0) apps.append(", ");
+            apps.append(Ui.label(this, p));
+        }
+        appsSummary.setText(apps.length() == 0 ? "No feed apps installed." : "Feed apps: " + apps);
+
+        long left = Locks.left(this, Locks.TRAVEL);
+        String no = Rules.travelBlocked(this);
+        travel.setChecked(left > 0);
+        travelInfo.setText(left > 0 ? "On until " + Clock.local().plusSeconds(left / 1000).format(DAY_TIME) + "."
+                : no != null ? no : "4 times a month, at most twice in 14 days.");
+
+        int unsent = Notes.unsent(this).size();
+        notesBtn.setText(unsent == 0 ? "Notes" : "Notes (" + unsent + " not in Keep yet)");
+
+        OsDay od = OsDay.today(this);
+        osStatus.setText(!OsDay.allowed(this) ? "Calendar access is off."
+                : od != null ? "Today: " + od.outcome : "No [OS] event in the calendar for today.");
+        adminStatus.setText(getSystemService(DevicePolicyManager.class)
+                .isAdminActive(new ComponentName(this, AdminReceiver.class))
+                ? "Uninstall protection is on." : "Uninstall protection is off.");
+        refreshWeek();
+        refreshSiteTime();
     }
 
-    private void onPauseClicked() {
-        Config.Snapshot s = Config.get(this);
-        if (s.paused()) {
-            Config.setPauseUntil(this, 0);
-            refreshPause();
-            return;
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (results.length > 0 && results[0] != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Android didn't allow it. App info, Permissions, Calendar does the same.",
+                    Toast.LENGTH_LONG).show();
         }
-        if (Rules.pausesLeft(this) == 0) return;
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("Pause Gate for 30 minutes?")
-                .setMessage("Apps and sites open freely until then. WhatsApp and Messenger keep their limits, and the night lock and the morning ritual stay on. For a real emergency use Health and test.")
-                .setPositiveButton("Pause", (di, w) -> {
-                    Rules.usePause(this);
-                    Config.setPauseUntil(this, System.currentTimeMillis() + 30 * 60_000L);
-                    GateLog.add(this, GateLog.PAUSED, "Gate", null, 30);
-                    refreshPause();
-                })
-                .setNegativeButton("Cancel", null)
-                .create();
-        d.setOnShowListener(di -> {
-            Button p = d.getButton(AlertDialog.BUTTON_POSITIVE);
-            final int[] left = {s.waitSec};
-            p.setEnabled(false);
-            p.setText("Pause (" + left[0] + ")");
-            Runnable[] r = new Runnable[1];
-            r[0] = () -> {
-                if (!d.isShowing()) return;
-                left[0]--;
-                if (left[0] <= 0) {
-                    p.setEnabled(true);
-                    p.setText("Pause");
-                } else {
-                    p.setText("Pause (" + left[0] + ")");
-                    handler.postDelayed(r[0], 1000);
-                }
-            };
-            handler.postDelayed(r[0], 1000);
-        });
-        d.show();
+        refresh();
     }
 
     private void refreshWeek() {
-        long from = System.currentTimeMillis() - 7L * 24 * 3600_000L;
-        List<JSONObject> events = GateLog.since(this, from);
-        int back = 0, opened = 0, through = 0, timeupDone = 0, extended = 0, paused = 0;
-        int nudges = 0, nudgesClosed = 0, focus = 0;
-        int loops = 0, nightOverrides = 0, mornings = 0, skips = 0;
-        Map<String, Integer> openReasons = new HashMap<>();
-        Map<String, Integer> openTargets = new HashMap<>();
-        int[] openHours = new int[24];
+        List<JSONObject> events = GateLog.since(this, System.currentTimeMillis() - 7L * 24 * 3600_000);
+        Map<String, Integer> n = new HashMap<>();
+        Map<String, Integer> reasons = new HashMap<>();
+        int focus = 0;
         for (JSONObject o : events) {
             String k = o.optString("k");
-            switch (k) {
-                case GateLog.BACK:
-                    back++;
-                    break;
-                case GateLog.OPENED:
-                    opened++;
-                    bump(openReasons, o.optString("r", "No reason"));
-                    bump(openTargets, o.optString("target"));
-                    openHours[hourOf(o.optLong("t"))]++;
-                    break;
-                case GateLog.THROUGH:
-                    through++;
-                    break;
-                case GateLog.TIMEUP_DONE:
-                    timeupDone++;
-                    break;
-                case GateLog.EXTENDED:
-                    extended++;
-                    break;
-                case GateLog.PAUSED:
-                    paused++;
-                    break;
-                case GateLog.NUDGE:
-                    nudges++;
-                    break;
-                case GateLog.NUDGE_CLOSED:
-                    nudgesClosed++;
-                    break;
-                case GateLog.FOCUS:
-                    focus += o.optInt("m");
-                    break;
-                case GateLog.LOOP:
-                    loops++;
-                    break;
-                case GateLog.NIGHT_OVERRIDE:
-                    nightOverrides++;
-                    break;
-                case GateLog.MORNING_DONE:
-                    mornings++;
-                    break;
-                case GateLog.MORNING_SKIP:
-                    skips++;
-                    break;
-                default:
-                    break;
-            }
+            n.merge(k, 1, Integer::sum);
+            if (GateLog.OPENED.equals(k)) reasons.merge(o.optString("r", "No reason"), 1, Integer::sum);
+            if (GateLog.FOCUS.equals(k)) focus += o.optInt("m");
         }
-        if (events.isEmpty()) {
-            weekText.setText("Nothing yet. This fills up as you use your phone.");
-        } else {
-            StringBuilder sb = new StringBuilder();
-            sb.append("Turned back at the gate: ").append(back);
-            sb.append("\nOpened anyway: ").append(opened);
-            if (opened > 0) {
-                sb.append("\n    most often for: ").append(top(openReasons));
-                sb.append("\n    mostly: ").append(top(openTargets));
-                sb.append("\n    usually around ").append(String.format(Locale.ROOT, "%02d:00", topHour(openHours)));
-            }
-            sb.append("\nClosed when time was up: ").append(timeupDone);
-            sb.append("\nTook five more minutes: ").append(extended);
-            if (paused > 0) sb.append("\nPaused: ").append(paused);
-            sb.append("\nMorning rituals done: ").append(mornings);
-            if (skips > 0) sb.append(" (plus ").append(skips).append(" skipped)");
-            sb.append("\nBreaks and shut messages: ").append(loops);
-            sb.append("\nPopups: ").append(nudges).append(", closed it ").append(nudgesClosed).append(" times");
-            sb.append("\nStudy focus: ").append(focus).append(" minutes");
-            sb.append("\nNight lock opened early: ").append(nightOverrides);
-            weekText.setText(sb.toString());
-        }
+        int back = n.getOrDefault(GateLog.BACK, 0);
+        int opened = n.getOrDefault(GateLog.OPENED, 0);
+        StringBuilder sb = new StringBuilder();
+        perDay(sb, "Unlocks", Stats.UNLOCKS, 1);
+        perDay(sb, "Message openings", Stats.MESSAGES, 1);
+        perDay(sb, "Minutes in feeds", Stats.FEEDS, 60_000);
+        sb.append("\nAt the gate you turned back ").append(back).append(" of ").append(back + opened).append(" times.");
+        if (!reasons.isEmpty()) sb.append(" You mostly opened for: ").append(top(reasons)).append('.');
+        sb.append("\nMorning rituals: ").append(n.getOrDefault(GateLog.MORNING_DONE, 0)).append(" of 7");
+        sb.append("\nStudy focus: ").append(focus).append(" minutes");
+        sb.append("\nBreaks and shut messages: ").append(n.getOrDefault(GateLog.LOOP, 0));
+        week.setText(sb.toString());
 
         List<String> lines = new ArrayList<>();
-        SimpleDateFormat f = new SimpleDateFormat("EEE HH:mm", Locale.getDefault());
-        for (int i = events.size() - 1; i >= 0 && lines.size() < 15; i--) {
+        for (int i = events.size() - 1; i >= 0 && lines.size() < 20; i--) {
             JSONObject o = events.get(i);
-            String k = o.optString("k");
-            if (GateLog.THROUGH.equals(k)) continue;
-            String what;
-            switch (k) {
-                case GateLog.BACK: what = "Turned back"; break;
-                case GateLog.OPENED: what = "Opened anyway"; break;
-                case GateLog.TIMEUP_DONE: what = "Closed at time up"; break;
-                case GateLog.EXTENDED: what = "Five more minutes"; break;
-                case GateLog.PAUSED: what = "Paused"; break;
-                case GateLog.LOOP: what = "Loop caught"; break;
-                case GateLog.LOOP_NOTE: what = "Note"; break;
-                case GateLog.NIGHT_OVERRIDE: what = "Night lock opened early"; break;
-                case GateLog.MORNING_DONE: what = "Morning ritual done"; break;
-                case GateLog.MORNING_SKIP: what = "Morning skipped"; break;
-                case GateLog.EMERGENCY: what = "Emergency exit used"; break;
-                case GateLog.ESCAPE: what = "Tried another exit"; break;
-                case GateLog.FOCUS: what = "Study focus started"; break;
-                case GateLog.NUDGE: what = "Popup"; break;
-                case GateLog.NUDGE_CLOSED: what = "Closed it after a popup"; break;
-                case GateLog.RECENTS: continue;
-                default: what = k;
-            }
-            StringBuilder l = new StringBuilder();
-            l.append(f.format(new Date(o.optLong("t")))).append("  ").append(what)
-                    .append(" · ").append(o.optString("target"));
+            String what = name(o.optString("k"));
+            if (what == null) continue;
             String r = o.optString("r", "");
             if (r.length() > 60) r = r.substring(0, 57) + "...";
-            if (!r.isEmpty()) l.append(" · ").append(r);
-            lines.add(l.toString());
+            lines.add(Instant.ofEpochMilli(o.optLong("t")).atZone(ZoneId.systemDefault()).format(DAY_TIME)
+                    + "  " + what + " · " + o.optString("target") + (r.isEmpty() ? "" : " · " + r));
         }
-        recentText.setText(lines.isEmpty() ? "Nothing yet." : String.join("\n", lines));
+        log.setText(lines.isEmpty() ? "Nothing yet." : String.join("\n", lines));
     }
 
-    private static void bump(Map<String, Integer> m, String k) {
-        m.merge(k == null || k.isEmpty() ? "?" : k, 1, Integer::sum);
+    /** "Unlocks: 84 a day, 97 the week before". */
+    private void perDay(StringBuilder sb, String label, String what, long unit) {
+        long now = Stats.average(this, what, 0);
+        long before = Stats.average(this, what, 7);
+        sb.append(label).append(": ").append(Stats.today(this, what) / unit).append(" today");
+        if (now >= 0) sb.append(", ").append(now / unit).append(" a day");
+        if (before >= 0) sb.append(", ").append(before / unit).append(" the week before");
+        sb.append('\n');
+    }
+
+    private void refreshSiteTime() {
+        siteTime.removeAllViews();
+        Config.Snapshot s = Config.get(this);
+        List<Map.Entry<String, Long>> top = Stats.topSites(this, 8);
+        for (Map.Entry<String, Long> e : top) {
+            long min = e.getValue() / 60_000;
+            if (min < 2) continue;
+            String site = e.getKey();
+            boolean gated = s.matchSite(site) != null;
+            siteTime.addView(Ui.text(this, site + ", " + min + " min" + (gated ? " (behind the gate)" : ""), 15, false, gated));
+            if (gated || min < 10) continue;
+            Button b = Ui.secondary(this, "Put " + site + " behind the gate");
+            b.setOnClickListener(v -> {
+                saveFields();
+                Config.addSite(this, site);
+                sites.setText(Config.sitesRaw(this));
+                refresh();
+            });
+            siteTime.addView(b);
+        }
+        if (siteTime.getChildCount() == 0) {
+            siteTime.addView(note("Nothing yet. After a day or two this shows the sites that take most of your "
+                    + "time, so the list below fits you."));
+            return;
+        }
+        Button forget = Ui.secondary(this, "Forget these sites");
+        forget.setOnClickListener(v -> {
+            Stats.forgetSites(this);
+            refresh();
+        });
+        siteTime.addView(forget);
+    }
+
+    private static String name(String kind) {
+        switch (kind) {
+            case GateLog.BACK: return "Turned back";
+            case GateLog.OPENED: return "Opened";
+            case GateLog.TIMEUP_DONE: return "Closed when time was up";
+            case GateLog.EXTENDED: return "Five more minutes";
+            case GateLog.LOOP: return "Break or shut";
+            case GateLog.LOOP_NOTE: return "Note";
+            case GateLog.NIGHT_OVERRIDE: return "Night lock opened early";
+            case GateLog.MORNING_DONE: return "Morning ritual done";
+            case GateLog.MORNING_SKIP: return "Morning skipped";
+            case GateLog.EMERGENCY: return "Emergency exit";
+            case GateLog.ESCAPE: return "Tried while shut";
+            case GateLog.FOCUS: return "Study focus";
+            case GateLog.NUDGE: return "Popup";
+            case GateLog.NUDGE_CLOSED: return "Closed after a popup";
+            default: return null; // written by an earlier version
+        }
     }
 
     private static String top(Map<String, Integer> m) {
         String best = "";
-        int n = -1;
+        int n = 0;
         for (Map.Entry<String, Integer> e : m.entrySet()) {
             if (e.getValue() > n) {
                 n = e.getValue();
                 best = e.getKey();
             }
         }
-        return best + " (" + n + ")";
-    }
-
-    private static int hourOf(long t) {
-        java.util.Calendar c = java.util.Calendar.getInstance();
-        c.setTimeInMillis(t);
-        return c.get(java.util.Calendar.HOUR_OF_DAY);
-    }
-
-    private static int topHour(int[] hours) {
-        int best = 0;
-        for (int i = 1; i < 24; i++) if (hours[i] > hours[best]) best = i;
-        return best;
+        return best.isEmpty() ? "no reason given" : best;
     }
 }

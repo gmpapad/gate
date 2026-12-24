@@ -15,7 +15,7 @@ concurrency:
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 100
     env:
       ANDROID_AVD_HOME: /home/runner/avd
     strategy:
@@ -31,7 +31,8 @@ jobs:
 
       - name: Unit tests and builds
         run: |
-          gradle :app:testDebugUnitTest :app:assembleDebug :driver:assembleDebug :fake:assembleDebug --stacktrace
+          # A version higher than any release, so it can be installed over one
+          GITHUB_RUN_NUMBER=99999 gradle :app:testDebugUnitTest :app:assembleDebug :driver:assembleDebug :fake:assembleDebug --stacktrace
           mkdir -p /tmp/apks && find . -name '*-debug.apk' -exec cp {} /tmp/apks/ \; && ls -la /tmp/apks
 
       - name: Real Firefox
@@ -40,6 +41,13 @@ jobs:
           echo "Firefox $v"
           curl -sfL -o /tmp/apks/firefox.apk "https://archive.mozilla.org/pub/fenix/releases/$v/android/fenix-$v-android-x86_64/fenix-$v.multi.android-x86_64.apk" || echo "no Firefox apk"
           ls -la /tmp/apks/firefox.apk || true
+
+      - name: The release before this one
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p /tmp/apks/old && cd /tmp/apks/old
+          curl -sfL -o gate-v0.14.apk "https://github.com/${{ github.repository }}/releases/download/v0.14/Gate.apk" || echo "no old release"
+          ls -la
 
       - name: Boot the phone
         run: |
@@ -69,13 +77,17 @@ jobs:
           for a in /tmp/apks/*.apk; do adb install -r -g "$a" >/dev/null 2>&1 && echo "ok $a" || adb install -r "$a"; done
           adb shell "cmd notification allow_listener com.gmpapadopoulos.gate/com.gmpapadopoulos.gate.NotifWatcher"
           adb shell "cmd notification allow_dnd com.gmpapadopoulos.gate"
+          # -g also grants the one permission that normally takes a computer. Most tests run without it.
+          adb shell "pm revoke com.gmpapadopoulos.gate android.permission.WRITE_SECURE_SETTINGS" || true
+          # The tests set the clock. Keep the network from putting it back.
+          adb shell "device_config set_sync_disabled_for_tests persistent; device_config put system_time time_detector_origin_priorities_override external; settings put global ntp_server localhost" || true
 
       - name: Test on the phone
         run: |
           export PATH=$ANDROID_HOME/platform-tools:$PATH
           mkdir -p /tmp/device-out
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
-          cd device-test && timeout 3000 python3 run.py 2>&1 | tee /tmp/device-out/log.txt; exit ${PIPESTATUS[0]}
+          cd device-test && timeout 4200 python3 run.py 2>&1 | tee /tmp/device-out/log.txt; exit ${PIPESTATUS[0]}
 
       - name: Keep results
         if: always()

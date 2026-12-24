@@ -1,7 +1,6 @@
 package com.gmpapadopoulos.gate;
 
 import android.accessibilityservice.AccessibilityService;
-import android.content.Intent;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
@@ -42,7 +41,7 @@ final class Nudge {
     void show(String target, String title, String body, boolean offerCall, boolean urgent) {
         long now = SystemClock.uptimeMillis();
         if (!urgent && now - lastAt < GAP_MS) return;
-        if (Rules.emergencyActive(svc) || inCall()) return;
+        if (Locks.on(svc, Locks.EMERGENCY) || inCall()) return;
         remove();
         lastAt = now;
         try {
@@ -50,15 +49,15 @@ final class Nudge {
             int p = Ui.dp(svc, 18);
             col.setPadding(p, p, p, Ui.dp(svc, 12));
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFF7F4EF);
+            bg.setColor(svc.getColor(R.color.paper));
             bg.setCornerRadius(Ui.dp(svc, 18));
-            bg.setStroke(Ui.dp(svc, 1), 0xFF2F5D8A);
+            bg.setStroke(Ui.dp(svc, 1), svc.getColor(R.color.accent));
             col.setBackground(bg);
             col.setElevation(Ui.dp(svc, 8));
-            col.addView(dark(Ui.text(svc, title, 18, true, false)));
-            if (!body.isEmpty()) col.addView(dark(Ui.text(svc, body, 15, false, false)));
-            String thing = oneThing();
-            if (!thing.isEmpty()) col.addView(dark(Ui.text(svc, "Today's one thing: " + thing, 15, false, false)));
+            col.addView(Ui.text(svc, title, 18, true, false));
+            if (!body.isEmpty()) col.addView(Ui.text(svc, body, 15, false, false));
+            String thing = Rules.oneThing(svc);
+            if (!thing.isEmpty()) col.addView(Ui.text(svc, "Today's one thing: " + thing, 15, false, false));
 
             LinearLayout row = new LinearLayout(svc);
             Button close = Ui.primary(svc, "Close it");
@@ -69,14 +68,10 @@ final class Nudge {
             });
             row.addView(close, new LinearLayout.LayoutParams(0, -2, 1f));
             if (offerCall) {
-                Button call = Ui.secondary(svc, "Call someone");
+                Button call = Ui.secondary(svc, "Call");
                 call.setOnClickListener(v -> {
                     remove();
-                    try {
-                        svc.startActivity(new Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } catch (Throwable t) {
-                        Diag.e(svc, "open the phone app", t);
-                    }
+                    Ui.dial(svc, null);
                 });
                 row.addView(call, new LinearLayout.LayoutParams(0, -2, 1f));
             }
@@ -104,11 +99,6 @@ final class Nudge {
         }
     }
 
-    private static android.widget.TextView dark(android.widget.TextView t) {
-        t.setTextColor(0xFF2B2622); // the card is light in both themes
-        return t;
-    }
-
     void remove() {
         handler.removeCallbacks(hide);
         if (card == null) return;
@@ -118,13 +108,6 @@ final class Nudge {
             Diag.e(svc, "remove popup", t);
         }
         card = null;
-    }
-
-    private String oneThing() {
-        OsDay d = OsDay.today(svc);
-        if (d != null) return d.outcome;
-        if (!Rules.today().equals(Rules.st(svc).getString("pDay", ""))) return "";
-        return Rules.st(svc).getString("p1", "").trim();
     }
 
     private boolean inCall() {

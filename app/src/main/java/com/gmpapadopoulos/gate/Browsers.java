@@ -1,17 +1,14 @@
 package com.gmpapadopoulos.gate;
 
-import android.content.res.Resources;
-import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Finds the address shown in a browser's address bar. */
+/** Recognises an address and a tab count in what a browser's toolbar says about itself. */
 final class Browsers {
 
     static final Set<String> PKGS = new HashSet<>(Arrays.asList(
@@ -22,28 +19,14 @@ final class Browsers {
             "com.duckduckgo.mobile.android", "com.opera.browser", "com.vivaldi.browser",
             "com.kiwibrowser.browser"));
 
-    /** Known address-bar view ids (Firefox first). */
-    private static final String[] IDS = {
-            "mozac_browser_toolbar_url_view",
-            "url_bar",
-            "location_bar_edit_text",
-            "omnibarTextInput",
-            "url_field",
-            "address_bar_edit_text",
-            "search_box_text"
-    };
-
     private static final Pattern ADDR = Pattern.compile(
             "^(https?://)?([a-z0-9-]+\\.)+[a-z]{2,}(:\\d+)?([/?#].*)?$");
 
-    static boolean isBrowser(String pkg) {
-        return pkg != null && PKGS.contains(pkg);
-    }
-
     static boolean looksLikeAddress(CharSequence cs) {
         if (cs == null) return false;
+        if (cs.length() == 0 || cs.length() > 2048) return false;
         String s = cs.toString().trim().toLowerCase(Locale.ROOT);
-        if (s.isEmpty() || s.length() > 2048 || s.indexOf(' ') >= 0) return false;
+        if (s.isEmpty() || s.indexOf(' ') >= 0) return false;
         return ADDR.matcher(s).matches();
     }
 
@@ -77,113 +60,29 @@ final class Browsers {
         return Integer.parseInt(m.group(1) != null ? m.group(1) : m.group(2));
     }
 
-    /** Open tabs according to the toolbar, or -1 when it isn't showing. */
-    static int findTabs(AccessibilityNodeInfo root, String pkg) {
-        if (root == null) return -1;
-        try {
-            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(pkg + ":id/counter_text")) {
-                if (n != null && n.getText() != null) {
-                    int v = Ui.parseInt(n.getText().toString(), -1);
-                    if (v >= 0) return v;
-                }
-            }
-        } catch (Throwable ignored) {
-            // fall through to the description
-        }
-        return walkTabs(root, 0, new int[]{0});
-    }
-
-    private static int walkTabs(AccessibilityNodeInfo n, int depth, int[] seen) {
-        if (n == null || depth > 25 || seen[0]++ > 600 || isPage(n)) return -1;
-        if (addressInDescription(n.getContentDescription()) == null) {
-            int v = tabsInDescription(n.getContentDescription());
-            if (v >= 0) return v;
-        }
-        for (int i = 0; i < n.getChildCount(); i++) {
-            AccessibilityNodeInfo ch;
-            try {
-                ch = n.getChild(i);
-            } catch (Throwable t) {
-                continue;
-            }
-            int v = walkTabs(ch, depth + 1, seen);
-            if (v >= 0) return v;
-        }
-        return -1;
-    }
-
     /** The web page itself. Its text is never read. */
-    private static boolean isPage(AccessibilityNodeInfo n) {
+    static boolean isPage(AccessibilityNodeInfo n) {
         CharSequence cls = n.getClassName();
         if (cls == null) return false;
         String c = cls.toString();
         return c.contains("WebView") || c.contains("GeckoView");
     }
 
-    static String findAddress(AccessibilityNodeInfo root, String pkg) {
-        if (root == null) return null;
-        for (String id : IDS) {
-            List<AccessibilityNodeInfo> nodes;
-            try {
-                nodes = root.findAccessibilityNodeInfosByViewId(pkg + ":id/" + id);
-            } catch (Throwable t) {
-                continue;
-            }
-            if (nodes == null) continue;
-            for (AccessibilityNodeInfo n : nodes) {
-                if (n == null || n.isFocused()) continue; // you're typing, wait until you're done
-                if (looksLikeAddress(n.getText())) return n.getText().toString().trim();
-            }
-        }
-        // Fallback 1: any non-web view whose id mentions url, address, omnibar, location or toolbar.
-        String r = walk(root, 0, new int[]{0}, false, 0, 0);
-        if (r != null) return r;
-        // Fallback 2: an address-looking text sitting in the top or bottom strip of the screen.
-        float density = Resources.getSystem().getDisplayMetrics().density;
-        int screenH = Resources.getSystem().getDisplayMetrics().heightPixels;
-        int edge = Math.round(170 * density);
-        return walk(root, 0, new int[]{0}, true, screenH, edge);
+    /**
+     * The names browsers give their address bar. Exact, because Firefox also has a "recent.tab.url"
+     * on its start page and a "tab.url" on every tab in the overview.
+     */
+    private static final Set<String> ADDRESS_IDS = new HashSet<>(Arrays.asList(
+            "mozac_browser_toolbar_url_view", "url_bar", "location_bar_edit_text", "omnibartextinput",
+            "url_field", "address_bar_edit_text"));
+
+    static boolean isAddressId(String id) {
+        if (id == null) return false;
+        return ADDRESS_IDS.contains(id.substring(id.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT));
     }
 
-    private static String walk(AccessibilityNodeInfo n, int depth, int[] seen,
-                               boolean edgePass, int screenH, int edge) {
-        if (n == null || depth > 25 || seen[0]++ > 600) return null;
-        if (isPage(n)) return null;
-        if (!n.isFocused()) {
-            if (!edgePass) {
-                String id = n.getViewIdResourceName();
-                if (id != null) {
-                    String lid = id.toLowerCase(Locale.ROOT);
-                    if (lid.contains("url") || lid.contains("address") || lid.contains("omnibar")
-                            || lid.contains("location") || lid.contains("toolbar")) {
-                        if (looksLikeAddress(n.getText())) return n.getText().toString().trim();
-                        if (looksLikeAddress(n.getContentDescription())) {
-                            return n.getContentDescription().toString().trim();
-                        }
-                    }
-                }
-            } else {
-                String a = looksLikeAddress(n.getText()) ? n.getText().toString().trim()
-                        : addressInDescription(n.getContentDescription());
-                if (a != null) {
-                    Rect b = new Rect();
-                    n.getBoundsInScreen(b);
-                    if (b.height() > 0 && (b.top < edge || b.bottom > screenH - edge)) return a;
-                }
-            }
-        }
-        int count = n.getChildCount();
-        for (int i = 0; i < count; i++) {
-            AccessibilityNodeInfo ch;
-            try {
-                ch = n.getChild(i);
-            } catch (Throwable t) {
-                continue;
-            }
-            String r = walk(ch, depth + 1, seen, edgePass, screenH, edge);
-            if (r != null) return r;
-        }
-        return null;
+    static boolean mozilla(String pkg) {
+        return pkg.startsWith("org.mozilla.");
     }
 
     private Browsers() {}

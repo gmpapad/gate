@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Creams, browns and blue. -->
+<resources>
+    <color name="icon_bg">#2F5D8A</color>
+    <color name="paper">#FAF6EE</color>
+    <color name="ink">#33291F</color>
+    <color name="soft">#EBE1D1</color>
+    <color name="blue">#2F5D8A</color>
+    <color name="accent">#2F5D8A</color>
+    <color name="off">#D9CFBF</color>
+    <color name="off_text">#85796A</color>
+    <bool name="light">true</bool>
+</resources>

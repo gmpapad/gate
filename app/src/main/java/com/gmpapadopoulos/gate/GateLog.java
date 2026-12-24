@@ -16,10 +16,8 @@ final class GateLog {
 
     static final String BACK = "back";
     static final String OPENED = "opened";
-    static final String THROUGH = "through";
     static final String TIMEUP_DONE = "timeup_done";
     static final String EXTENDED = "extended";
-    static final String PAUSED = "paused";
     static final String LOOP = "loop";
     static final String LOOP_NOTE = "loop_note";
     static final String NIGHT_OVERRIDE = "night_override";
@@ -28,7 +26,6 @@ final class GateLog {
     static final String EMERGENCY = "emergency";
     static final String ESCAPE = "escape";
     static final String FOCUS = "focus";
-    static final String RECENTS = "recents";
     static final String NUDGE = "nudge";
     static final String NUDGE_CLOSED = "nudge_closed";
 

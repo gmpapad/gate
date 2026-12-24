@@ -29,6 +29,8 @@ final class KeepLink {
     private static long startedAt;
     private static long pendingUpTo;
     private static boolean seen;
+    /** How the note starts, to recognise it in Keep's own editor. */
+    private static String sample = "";
 
     static boolean installed(Context c) {
         return Ui.installed(c, PKG);
@@ -46,7 +48,10 @@ final class KeepLink {
                 + LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH));
         String body = fresh.size() == 1 ? fresh.get(0).text : Notes.format(fresh);
         startedAt = System.currentTimeMillis();
-        pendingUpTo = fresh.get(fresh.size() - 1).t;
+        pendingUpTo = 0;
+        for (Notes.Entry e : fresh) pendingUpTo = Math.max(pendingUpTo, e.t); // a re-saved journal isn't the last line
+        String first = fresh.get(0).text.trim();
+        sample = first.substring(0, Math.min(24, first.length()));
         seen = false;
         try {
             a.startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(PKG)
@@ -75,7 +80,7 @@ final class KeepLink {
 
     /**
      * Called while a note is on its way. Presses Save when it shows. Returns true once finished.
-     * If Keep is open but has no Save button, the note is on screen there and Keep keeps it itself.
+     * Keep's editor has no Save button and keeps what is in it, so seeing the note there counts too.
      */
     static boolean advance(Context c, AccessibilityNodeInfo root) {
         if (pendingUpTo == 0) return true;
@@ -91,12 +96,14 @@ final class KeepLink {
             }
         }
         if (System.currentTimeMillis() - startedAt < WAIT_MS) return false;
-        if (seen && keepUp) {
-            Diag.log(c, "Keep: no Save button found, note left open in Keep");
+        if (keepUp && !sample.isEmpty() && !root.findAccessibilityNodeInfosByText(sample).isEmpty()) {
+            Diag.log(c, "Keep: the note is in its editor, which saves by itself");
             done(c);
         } else {
-            Diag.log(c, seen ? "Keep: closed before the note was saved" : "Keep: never came up");
-            pendingUpTo = 0; // stays on the "new" list, so nothing gets lost
+            Diag.log(c, !seen ? "Keep: never came up" : keepUp ? "Keep: no Save button found"
+                    : "Keep: closed before the note was saved");
+            pendingUpTo = 0; // stays on the "to send" list, so nothing gets lost
+            Toast.makeText(c, "Not in Keep yet. The note is safe in Gate.", Toast.LENGTH_LONG).show();
         }
         return true;
     }

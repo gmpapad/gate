@@ -17,8 +17,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -27,7 +25,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * The home screen: today's priorities, a capture box, your people, and apps you open by typing.
+ * The home screen: today's priorities, a capture box, the basics, and apps you open by typing.
  * No icons, no feeds, no screen-time numbers.
  */
 public class HomeActivity extends Activity {
@@ -39,6 +37,7 @@ public class HomeActivity extends Activity {
     private TextView status;
     private Button inbox;
     private LinearLayout vipRow;
+    private LinearLayout setup;
     private LinearLayout todayBox;
     private LinearLayout results;
     private EditText search;
@@ -61,10 +60,15 @@ public class HomeActivity extends Activity {
         col.addView(clock);
         status = Ui.text(this, "", 14, false, true);
         status.setOnClickListener(v -> {
-            String rule = Rules.blockFor(this, "home.check");
-            if (Rules.MORNING.equals(rule)) startActivity(new Intent(this, MorningActivity.class));
+            if (Rules.morningActive(this) && !Rules.nightActive(this)) {
+                startActivity(new Intent(this, MorningActivity.class));
+            }
         });
         col.addView(status);
+
+        setup = new LinearLayout(this);
+        setup.setOrientation(LinearLayout.VERTICAL);
+        col.addView(setup);
 
         // Today
         col.addView(Ui.header(this, "Today"));
@@ -122,15 +126,16 @@ public class HomeActivity extends Activity {
         col.addView(settings, Ui.lp(this, 32));
 
         setContentView(Ui.screen(this, col));
-        loadApps();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        refreshSetup();
         refreshToday();
         refreshVips();
         refreshInbox();
+        loadApps(); // something may have been installed
         handler.post(clockTick);
     }
 
@@ -147,13 +152,13 @@ public class HomeActivity extends Activity {
     }
 
     private void refreshClock() {
-        clock.setText(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")));
+        clock.setText(Clock.local().format(DateTimeFormatter.ofPattern("HH:mm")));
         String s;
         if (Rules.nightActive(this)) s = "Night lock until 07:00.";
+        else if (Locks.on(this, Locks.BREAK)) s = "Short break, " + Rules.minutes(Locks.left(this, Locks.BREAK)) + " min left.";
         else if (Rules.morningActive(this)) s = "Morning ritual waiting. Tap here to start.";
-        else if (Rules.cooldownActive(this)) s = "Short break, " + Rules.minutes(Rules.cooldownLeft(this)) + " min left.";
-        else if (Config.get(this).grayOn && Rules.grayWindow()) s = "Wind-down. Grey until 08:30.";
-        else s = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
+        else if (Rules.greyWanted(this)) s = "Winding down. Grey until 08:30.";
+        else s = Clock.day().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
         status.setText(s);
     }
 
@@ -174,11 +179,15 @@ public class HomeActivity extends Activity {
                 EditText e = Ui.field(this, i == 1 ? "The one thing" : "Then", false, false);
                 e.setSingleLine(true);
                 e.setText(st.getString(key, ""));
+                if (!Clock.today().equals(st.getString("pDay", "")) && !st.getString(key, "").isEmpty()) {
+                    e.setAlpha(0.55f); // from an earlier day, until you touch it
+                    e.setOnFocusChangeListener((v, on) -> v.setAlpha(1f));
+                }
                 e.addTextChangedListener(new TextWatcher() {
                     @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                     @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
                     @Override public void afterTextChanged(Editable s) {
-                        st.edit().putString(key, s.toString()).putString("pDay", Rules.today()).apply();
+                        st.edit().putString(key, s.toString()).putString("pDay", Clock.today()).apply();
                     }
                 });
                 todayBox.addView(e);
@@ -189,19 +198,18 @@ public class HomeActivity extends Activity {
                         13, false, true));
             }
         }
-        long foc = Rules.focusLeft(this);
+        long foc = Locks.left(this, Locks.FOCUS);
         if (foc > 0) {
-            todayBox.addView(Ui.text(this, "Study focus: " + ((foc + 59_999) / 60_000)
-                    + " min left. Feeds shut, messages only when someone writes or calls.", 15, true, false),
+            todayBox.addView(Ui.text(this, "Study focus: " + Rules.minutes(foc)
+                    + " min left. Feeds shut, messages only from your people.", 15, true, false),
                     Ui.lp(this, 8));
         } else {
             Button focus = Ui.primary(this, "Start study focus");
             focus.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                     .setTitle("How long can you hold it?")
-                    .setMessage("Instagram, YouTube and your other gated apps and sites shut. WhatsApp and "
-                            + "Messenger open only if someone on your list writes, or anyone calls. Do Not Disturb lets starred "
-                            + "contacts, priority chats and repeat callers through. It can't be ended early, "
-                            + "except with the emergency exit.")
+                    .setMessage("Feeds shut. WhatsApp and Messenger open only if someone on your list writes. "
+                            + "Every call rings, other notifications stay silent, music keeps playing. "
+                            + "It ends by itself, or with the emergency exit.")
                     .setPositiveButton("50 min", (d, w) -> focus(50))
                     .setNeutralButton("25 min", (d, w) -> focus(25))
                     .setNegativeButton("Not now", null).show());
@@ -216,29 +224,22 @@ public class HomeActivity extends Activity {
 
     private void focus(int minutes) {
         Rules.startFocus(this, minutes);
-        Quiet.apply(this, true);
         refreshToday();
     }
 
     private void refreshVips() {
-        // Chat shortcuts are gone: they skipped the gate. This row holds the basics instead.
         vipRow.removeAllViews();
-        for (String[] q : Config.QUICK) {
-            String pkg = null;
-            for (int i = 1; i < q.length && pkg == null; i++) if (Ui.installed(this, q[i])) pkg = q[i];
-            if (pkg == null) continue;
-            final String target = pkg;
-            Button b = Ui.secondary(this, q[0]);
-            b.setOnClickListener(v -> {
-                Intent li = getPackageManager().getLaunchIntentForPackage(target);
-                if (li != null) {
-                    try {
-                        startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-            vipRow.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        vipRow.addView(Ui.basics(this), new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    /** Only shows when something Gate needs is switched off, with the button that fixes it. */
+    private void refreshSetup() {
+        setup.removeAllViews();
+        for (Setup.Item i : Setup.missing(this)) {
+            setup.addView(Ui.text(this, i.what, 15, true, false), Ui.lp(this, 12));
+            Button fix = Ui.primary(this, i.button);
+            fix.setOnClickListener(v -> Ui.start(this, i.fix));
+            setup.addView(fix);
         }
     }
 
@@ -293,10 +294,7 @@ public class HomeActivity extends Activity {
                 Intent li = getPackageManager().getLaunchIntentForPackage(a[0]);
                 if (li == null) return;
                 search.setText("");
-                try {
-                    startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                } catch (Throwable ignored) {
-                }
+                Ui.start(this, li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             });
             results.addView(b);
             if (++shown >= 8) break;

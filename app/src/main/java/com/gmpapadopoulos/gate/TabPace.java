@@ -48,6 +48,11 @@ final class TabPace {
         return fresh > 0 ? times.size() : 0;
     }
 
+    /** Switched between normal and private tabs: the next number is a different count. */
+    void otherTabs() {
+        lastTabs = -1;
+    }
+
     void clear() {
         times.clear();
     }

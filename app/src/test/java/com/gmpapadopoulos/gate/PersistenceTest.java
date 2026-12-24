@@ -48,10 +48,10 @@ public class PersistenceTest {
     }
 
     @Test
-    public void aMessageOnlyEarnsAVisitWhenTheChatGrew() {
-        assertTrue(NotifWatcher.earns(1, 0));
-        assertTrue(NotifWatcher.earns(4, 3));
-        assertFalse(NotifWatcher.earns(3, 3)); // the same notification posted again
-        assertFalse(NotifWatcher.earns(2, 5));
+    public void aNotificationIsNewsOnlyWhenTheChatGrew() {
+        assertTrue(NotifWatcher.isNews(1, null));
+        assertTrue(NotifWatcher.isNews(4, 3));
+        assertFalse(NotifWatcher.isNews(3, 3)); // the same notification posted again
+        assertFalse(NotifWatcher.isNews(2, 5));
     }
 }

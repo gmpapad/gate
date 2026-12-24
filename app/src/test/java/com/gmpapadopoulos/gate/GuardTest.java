@@ -6,7 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/** The self-repair string handling and the settings unlock window. */
+/** Protection of Gate itself: self-repair, the settings lock, the emergency exit. */
 public class GuardTest {
 
     private static final String FULL = "com.gmpapadopoulos.gate/com.gmpapadopoulos.gate.GateService";
@@ -38,10 +38,30 @@ public class GuardTest {
     }
 
     @Test
-    public void unlockOpensOnlyBetweenWaitAndExpiry() {
-        assertFalse(Rules.settingsOpenAt(0, 0, 100));
-        assertFalse(Rules.settingsOpenAt(1_000, 2_000, 999));
-        assertTrue(Rules.settingsOpenAt(1_000, 2_000, 1_000));
-        assertFalse(Rules.settingsOpenAt(1_000, 2_000, 2_000));
+    public void settingsOpenOnlyInTheLastFiveMinutesOfTheRequest() {
+        long whole = Rules.SETTINGS_WAIT_MS + Rules.SETTINGS_OPEN_MS;
+        assertTrue(Rules.settingsClosedAt(0)); // never asked, or over
+        assertTrue(Rules.settingsClosedAt(whole)); // just asked
+        assertTrue(Rules.settingsClosedAt(Rules.SETTINGS_OPEN_MS + 1));
+        assertFalse(Rules.settingsClosedAt(Rules.SETTINGS_OPEN_MS));
+        assertFalse(Rules.settingsClosedAt(1));
+    }
+
+    @Test
+    public void gatesOwnPageIsToldApartFromAListWithGateInIt() {
+        assertTrue(GuardedPages.isHeading("com.android.settings:id/entity_header_title", "Gate", null));
+        assertTrue(GuardedPages.isHeading(null, null, "Gate"));
+        assertTrue(GuardedPages.isHeading("android:id/title", "Use Gate", null));
+        assertFalse(GuardedPages.isHeading("android:id/title", "Gate", null));
+        assertFalse(GuardedPages.isHeading(null, "Gateway", null));
+        assertFalse(GuardedPages.isHeading(null, null, null));
+    }
+
+    @Test
+    public void theEmergencyExitTakesLongerEachTimeButAlwaysOpens() {
+        assertEquals(60, Rules.exitWait(0));
+        assertEquals(300, Rules.exitWait(1));
+        assertEquals(600, Rules.exitWait(2));
+        assertEquals(600, Rules.exitWait(20));
     }
 }

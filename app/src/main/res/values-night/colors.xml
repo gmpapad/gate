@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#1B1713</color>
+    <color name="ink">#EFE6D8</color>
+    <color name="soft">#352D25</color>
+    <color name="blue">#3A6C9E</color>
+    <color name="accent">#8DB4DB</color>
+    <color name="off">#2B251F</color>
+    <color name="off_text">#93887A</color>
+    <bool name="light">false</bool>
+</resources>

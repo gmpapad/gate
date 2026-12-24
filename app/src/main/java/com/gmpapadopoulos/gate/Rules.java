@@ -2,50 +2,121 @@ package com.gmpapadopoulos.gate;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.provider.Settings;
 
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.temporal.IsoFields;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/** The daily rules: night lock, morning ritual, loop cooldown, wind-down grayscale. */
+/** The numbers and time windows behind the rules, and what is in force right now. */
 final class Rules {
 
-    static final String NIGHT = "night";
-    static final String MORNING = "morning";
-    static final String COOLDOWN = "cooldown";
-
-    static final int NIGHT_START = 3;
-    static final int NIGHT_END = 7;
-    static final int GRAY_START = 23;
-    /** Grey screen ends at 08:30, minutes after midnight. */
-    static final int GRAY_END_MIN = 8 * 60 + 30;
+    static final int NIGHT_START = 3 * 60;
+    static final int NIGHT_END = 7 * 60;
+    static final int EVENING = 23 * 60;
+    static final int MORNING_OPEN = 8 * 60 + 30;
     static final int NIGHT_WORDS = 150;
     static final int MORNING_WORDS = 120;
     static final int MEDITATION_MS = 7 * 60_000;
-    static final int COOLDOWN_MIN = 3;
-    static final long COOLDOWN_MS = COOLDOWN_MIN * 60_000L;
 
-    // ---- Rapid use: 5 launches of restricted apps within 3 minutes start a 3 minute cooldown.
-
+    static final int BREAK_MIN = 3;
     static final int LOOP_LAUNCHES = 5;
     static final long LOOP_WINDOW_MS = 3 * 60_000L;
 
-    /** Counts one launch and returns how many fall in the last 3 minutes, this one included. */
-    static int recordLaunch(Context c) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        SharedPreferences p = st(c);
-        String saved = p.getInt("launchBoot", -2) == bootCount(c) ? p.getString("launches", "") : "";
-        String next = append(saved, now, LOOP_WINDOW_MS);
-        int n = countIn(next, now, LOOP_WINDOW_MS);
-        p.edit().putInt("launchBoot", bootCount(c))
-                .putString("launches", n >= LOOP_LAUNCHES ? "" : next).apply();
+    static final int MSG_OPENS = 3;
+    static final long MSG_WINDOW_MS = 10 * 60_000L;
+    static final int MSG_LOCK_MIN = 20;
+
+    static final int EMERGENCY_MIN = 30;
+    /** After Gate stops you, its settings close for a while, so the urge can't switch it off. */
+    static final int STOPPED_MIN = 10;
+    static final long SETTINGS_WAIT_MS = 10 * 60_000L;
+    static final long SETTINGS_OPEN_MS = 5 * 60_000L;
+
+    static final int TRAVEL_PER_MONTH = 4;
+    static final int TRAVEL_PER_14_DAYS = 2;
+
+    static SharedPreferences st(Context c) {
+        return c.getApplicationContext().getSharedPreferences("state", Context.MODE_PRIVATE);
+    }
+
+    static int bootCount(Context c) {
+        try {
+            return Settings.Global.getInt(c.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** First run: don't ask for a morning ritual on the day Gate is installed. */
+    static void init(Context c) {
+        if (st(c).getBoolean("init", false)) return;
+        st(c).edit().putBoolean("init", true).putString("morningDone", Clock.today()).apply();
+    }
+
+    static long minutes(long ms) {
+        return (ms + 59_999) / 60_000;
+    }
+
+    // ---- Time windows
+
+    static boolean nightAt(int minute) {
+        return minute >= NIGHT_START && minute < NIGHT_END;
+    }
+
+    /** Grey, and feeds shut: 23:00 to 08:30. */
+    static boolean lateAt(int minute) {
+        return minute >= EVENING || minute < MORNING_OPEN;
+    }
+
+    /** Quiet: 23:00 to 07:00. */
+    static boolean quietAt(int minute) {
+        return minute >= EVENING || minute < NIGHT_END;
+    }
+
+    static boolean late() {
+        return lateAt(Clock.minuteOfDay());
+    }
+
+    static boolean nightActive(Context c) {
+        return Config.get(c).nightOn && nightAt(Clock.minuteOfDay())
+                && !Clock.today().equals(st(c).getString("nightOverride", ""));
+    }
+
+    static boolean morningActive(Context c) {
+        return Config.get(c).morningOn && Clock.minuteOfDay() >= NIGHT_END
+                && !Clock.today().equals(st(c).getString("morningDone", ""));
+    }
+
+    static boolean greyWanted(Context c) {
+        return Config.get(c).grayOn && late() || Locks.on(c, Locks.GREY_TEST);
+    }
+
+    static boolean quietWanted(Context c) {
+        return !Locks.on(c, Locks.EMERGENCY)
+                && (Config.get(c).quietOn && quietAt(Clock.minuteOfDay()) || Locks.on(c, Locks.FOCUS));
+    }
+
+    // ---- Counting openings
+
+    /** Notes one opening under this name and returns how many fall in the window, this one included. */
+    static int count(Context c, String name, long window, int resetAt) {
+        long now = SystemClock.elapsedRealtime();
+        String next = append(history(c, name), now, window);
+        int n = countIn(next, now, window);
+        st(c).edit().putInt("openBoot_" + name, bootCount(c))
+                .putString("open_" + name, n >= resetAt ? "" : next).apply();
         return n;
     }
 
-    /** How many comma-separated times fall within the window before now. Junk is skipped. */
+    private static String history(Context c, String name) {
+        SharedPreferences p = st(c);
+        return p.getInt("openBoot_" + name, -2) == bootCount(c) ? p.getString("open_" + name, "") : "";
+    }
+
     static int countIn(String saved, long now, long window) {
         int n = 0;
         if (saved == null || saved.isEmpty()) return 0;
@@ -54,6 +125,7 @@ final class Rules {
                 long t = Long.parseLong(part);
                 if (now - t >= 0 && now - t < window) n++;
             } catch (NumberFormatException ignored) {
+                // skip what isn't a time
             }
         }
         return n;
@@ -68,172 +140,107 @@ final class Rules {
                     long t = Long.parseLong(part);
                     if (now - t >= 0 && now - t < window) b.append(t).append(',');
                 } catch (NumberFormatException ignored) {
+                    // skip what isn't a time
                 }
             }
         }
         return b.append(now).toString();
     }
 
-    static SharedPreferences st(Context c) {
-        return c.getApplicationContext().getSharedPreferences("state", Context.MODE_PRIVATE);
+    // ---- Starting things
+
+    /** why: one line for the break screen. */
+    static void startBreak(Context c, String why) {
+        st(c).edit().putString("breakWhy", why).apply();
+        Locks.start(c, Locks.BREAK, BREAK_MIN * 60_000L);
     }
 
-    /** First run: don't ask for a morning ritual on the day Gate is installed. */
-    static void init(Context c) {
-        SharedPreferences s = st(c);
-        if (!s.getBoolean("init", false)) {
-            s.edit().putBoolean("init", true).putString("morningDone", today()).apply();
+    static void startFocus(Context c, int minutes) {
+        Locks.start(c, Locks.FOCUS, minutes * 60_000L);
+        GateLog.add(c, GateLog.FOCUS, "Study focus", null, minutes);
+        Modes.apply(c);
+        RepairReceiver.arm(c); // so quiet also ends on time with the screen off
+    }
+
+    static void shutMessages(Context c, String pkg) {
+        Locks.start(c, Locks.MESSAGES + pkg, MSG_LOCK_MIN * 60_000L);
+        Locks.extend(c, Locks.FEEDS, MSG_LOCK_MIN * 60_000L);
+    }
+
+    static int exitsToday(Context c) {
+        return Clock.today().equals(st(c).getString("exitDay", "")) ? st(c).getInt("exits", 0) : 0;
+    }
+
+    /** Seconds to wait for the emergency exit: a minute, then five, then ten. It always opens. */
+    static int exitWait(int usedToday) {
+        return usedToday == 0 ? 60 : usedToday == 1 ? 300 : 600;
+    }
+
+    static void startEmergency(Context c) {
+        Locks.start(c, Locks.EMERGENCY, EMERGENCY_MIN * 60_000L);
+        Locks.clear(c, Locks.BREAK);
+        Locks.clear(c, Locks.FOCUS);
+        for (String m : Config.MESSAGING) Locks.clear(c, Locks.MESSAGES + m);
+        st(c).edit().putString("exitDay", Clock.today()).putInt("exits", exitsToday(c) + 1).apply();
+        GateLog.add(c, GateLog.EMERGENCY, "Emergency exit", null, EMERGENCY_MIN);
+        Modes.apply(c);
+    }
+
+    // ---- Feeds: an allowance per day, and moments when they are shut
+
+    static long feedLeft(Context c) {
+        return Math.max(0, Config.get(c).feedMin * 60_000L - Stats.today(c, Stats.FEEDS));
+    }
+
+    /** Why feeds are shut right now, or null when the gate can open them. */
+    static String feedShut(Context c) {
+        return feedShut(Locks.left(c, Locks.FOCUS), late(), feedLeft(c), Config.get(c).feedMin,
+                Locks.left(c, Locks.FEEDS));
+    }
+
+    static String feedShut(long focus, boolean late, long left, int allowance, long messages) {
+        if (focus > 0) return "Study focus, " + minutes(focus) + " min left.";
+        if (late) return "Feeds are shut from 23:00 to 08:30.";
+        if (left <= 0) {
+            return allowance == 0 ? "Feeds are switched off in Gate's settings."
+                    : "Today's " + allowance + " minutes of feeds are used. They open again tomorrow at 08:30.";
         }
-    }
-
-    static String today() {
-        return LocalDate.now().toString();
-    }
-
-    static String weekKey() {
-        LocalDate d = LocalDate.now();
-        return d.get(IsoFields.WEEK_BASED_YEAR) + "-W" + d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
-    }
-
-    static int hour() {
-        return LocalTime.now().getHour();
-    }
-
-    static boolean nightAt(int hour) {
-        return hour >= NIGHT_START && hour < NIGHT_END;
-    }
-
-    static boolean nightWindow() {
-        return nightAt(hour());
-    }
-
-    /** Grey from 23:00 until 08:30. */
-    static boolean grayAt(int minuteOfDay) {
-        return minuteOfDay >= GRAY_START * 60 || minuteOfDay < GRAY_END_MIN;
-    }
-
-    static boolean grayWindow() {
-        LocalTime t = LocalTime.now();
-        return grayAt(t.getHour() * 60 + t.getMinute());
-    }
-
-    static boolean nightActive(Context c) {
-        return Config.get(c).nightOn && nightWindow()
-                && !today().equals(st(c).getString("nightOverride", ""));
-    }
-
-    static boolean morningActive(Context c) {
-        return Config.get(c).morningOn && hour() >= NIGHT_END
-                && !today().equals(st(c).getString("morningDone", ""));
-    }
-
-    static long cooldownLeft(Context c) {
-        SharedPreferences p = st(c);
-        if (p.getLong("cdWall", 0) == 0) return 0;
-        return Timed.remaining(p.getInt("cdBoot", -2) == bootCount(c), p.getLong("cdMark", 0),
-                COOLDOWN_MS, android.os.SystemClock.elapsedRealtime(),
-                p.getLong("cdWall", 0), System.currentTimeMillis());
-    }
-
-    static boolean cooldownActive(Context c) {
-        return cooldownLeft(c) > 0;
-    }
-
-    static long cooldownUntil(Context c) {
-        long left = cooldownLeft(c);
-        return left > 0 ? System.currentTimeMillis() + left : 0;
-    }
-
-    /** Apps that stay open at night: phone, alarms, maps, calendar, camera, wallet, SMS, home screen. */
-    static boolean nightSafe(Context c, String pkg) {
-        if (pkg.equals(c.getPackageName())) return true;
-        Config.Snapshot s = Config.get(c);
-        return Config.SURVIVAL.contains(pkg) || s.mode(pkg) == Config.ALWAYS;
-    }
-
-    /** During the morning ritual and a loop cooldown, Settings is open too. */
-    static boolean daySafe(Context c, String pkg) {
-        return nightSafe(c, pkg) || Config.NEVER_GATE.contains(pkg);
-    }
-
-    /** Which rule, if any, stands in front of this app right now. */
-    static String blockFor(Context c, String pkg) {
-        if (pkg == null || emergencyActive(c)) return null;
-        return pick(nightActive(c), cooldownActive(c), morningActive(c),
-                nightSafe(c, pkg), daySafe(c, pkg));
-    }
-
-    /** Which rule wins when several apply: night first, then a break, then the morning ritual. */
-    static String pick(boolean night, boolean cooldown, boolean morning,
-                       boolean nightSafe, boolean daySafe) {
-        if (night && !nightSafe) return NIGHT;
-        if (cooldown && !daySafe) return COOLDOWN;
-        if (morning && !daySafe) return MORNING;
+        if (messages > 0) {
+            return "Messages are shut for a while, and feeds with them. " + minutes(messages) + " min left.";
+        }
         return null;
     }
 
-    /** Waiting time before settings open inside the protected hours, and how long they stay open. */
-    static final long SETTINGS_WAIT_MS = 10 * 60_000L;
-    static final long SETTINGS_OPEN_MS = 5 * 60_000L;
+    // ---- Gate's own settings
 
-    // ---- Study focus: feeds and videos shut, messages only when someone writes or calls, quiet on.
-
-    static void startFocus(Context c, int minutes) {
-        long now = System.currentTimeMillis();
-        long ms = minutes * 60_000L;
-        st(c).edit().putLong("focMark", android.os.SystemClock.elapsedRealtime())
-                .putInt("focBoot", bootCount(c)).putLong("focDur", ms).putLong("focWall", now + ms).apply();
-        markEscape(c, ms);
-        GateLog.add(c, GateLog.FOCUS, "Study focus", null, minutes);
+    /** Moments when Gate protects itself: late hours, any lock, and just after it stopped you. */
+    static boolean guarded(Context c) {
+        if (late() || Locks.on(c, Locks.BREAK) || Locks.on(c, Locks.FOCUS)
+                || Locks.on(c, Locks.FEEDS) || Locks.on(c, Locks.STOPPED)) return true;
+        for (String m : Config.MESSAGING) if (Locks.on(c, Locks.MESSAGES + m)) return true;
+        return false;
     }
 
-    static long focusLeft(Context c) {
-        if (emergencyActive(c)) return 0;
-        android.content.SharedPreferences p = st(c);
-        if (p.getLong("focWall", 0) == 0) return 0;
-        return Timed.remaining(p.getInt("focBoot", -2) == bootCount(c), p.getLong("focMark", 0),
-                p.getLong("focDur", 50 * 60_000L), android.os.SystemClock.elapsedRealtime(),
-                p.getLong("focWall", 0), System.currentTimeMillis());
+    static boolean settingsClosed(Context c) {
+        return guarded(c) && settingsClosedAt(Locks.left(c, Locks.SETTINGS));
     }
 
-    /** Quiet from 23:00 to 07:00. */
-    static boolean nightQuietAt(int minuteOfDay) {
-        return minuteOfDay >= 23 * 60 || minuteOfDay < 7 * 60;
+    /** One timer covers the wait and the open time after it: open during its last five minutes. */
+    static boolean settingsClosedAt(long left) {
+        return left == 0 || left > SETTINGS_OPEN_MS;
     }
 
-    static int minuteOfDay() {
-        java.time.LocalTime t = java.time.LocalTime.now();
-        return t.getHour() * 60 + t.getMinute();
+    static long settingsOpenIn(Context c) {
+        return Math.max(0, Locks.left(c, Locks.SETTINGS) - SETTINGS_OPEN_MS);
     }
 
-    /** Late evening, night, early morning, or a break: Gate guards itself. */
-    static boolean protectedNow(Context c) {
-        return grayWindow() || nightWindow() || cooldownActive(c);
+    static void askSettings(Context c) {
+        if (!Locks.on(c, Locks.SETTINGS)) Locks.start(c, Locks.SETTINGS, SETTINGS_WAIT_MS + SETTINGS_OPEN_MS);
     }
 
-    static int bootCount(Context c) {
-        try {
-            return android.provider.Settings.Global.getInt(c.getContentResolver(), "boot_count", -1);
-        } catch (Throwable t) {
-            return -1;
-        }
-    }
+    // ---- Travel mode: 24 hours at a time, 4 times a month, at most 2 in any 14 days
 
-    /** Leaving a messaging app: what was waiting there counts as read. Used by study focus. */
-    static void markMessagesSeen(Context c, String pkg) {
-        st(c).edit().putLong("visitEnd_" + pkg, System.currentTimeMillis()).apply();
-    }
-
-    // ---- Travel mode: 24 hours at a time, 4 times a month, at most 2 in any 14 days.
-
-    static final int TRAVEL_PER_MONTH = 4;
-    static final int TRAVEL_PER_14_DAYS = 2;
-
-    static long travelUntil(Context c) {
-        return st(c).getLong("travelUntil", 0);
-    }
-
-    /** Null when travel mode can start on this day, otherwise why it can't. days = earlier uses. */
+    /** Null when travel mode can start on this day, otherwise why not. days = earlier uses. */
     static String travelBlocked(String days, LocalDate day) {
         int month = 0;
         int recent = 0;
@@ -255,194 +262,49 @@ final class Rules {
     }
 
     static String travelBlocked(Context c) {
-        return travelBlocked(st(c).getString("travelDays", ""), LocalDate.now());
+        return travelBlocked(st(c).getString("travelDays", ""), Clock.day());
     }
 
     static void startTravel(Context c) {
         String days = st(c).getString("travelDays", "");
-        st(c).edit().putString("travelDays", days.isEmpty() ? today() : days + "," + today())
-                .putLong("travelUntil", System.currentTimeMillis() + 24 * 3600_000L).apply();
+        st(c).edit().putString("travelDays", days.isEmpty() ? Clock.today() : days + "," + Clock.today()).apply();
+        Locks.start(c, Locks.TRAVEL, 24 * 3600_000L);
     }
 
-    static void endTravel(Context c) {
-        st(c).edit().putLong("travelUntil", 0).apply();
-    }
-
-    // ---- The 30 minute pause: twice a day.
-
-    static final int PAUSES_PER_DAY = 2;
-
-    static int pausesLeft(Context c) {
-        SharedPreferences p = st(c);
-        return Math.max(0, PAUSES_PER_DAY - (today().equals(p.getString("pauseDay", "")) ? p.getInt("pauseUsed", 0) : 0));
-    }
-
-    static void usePause(Context c) {
-        int used = PAUSES_PER_DAY - pausesLeft(c);
-        st(c).edit().putString("pauseDay", today()).putInt("pauseUsed", used + 1).apply();
-    }
-
-    // ---- Messaging: open freely, but a 4th open within 10 minutes shuts that app for 20.
-
-    static final int MSG_OPENS = 3;
-    static final long MSG_WINDOW_MS = 10 * 60_000L;
-    static final long MSG_LOCK_MS = 20 * 60_000L;
-
-    /** Opens of this app in the last 10 minutes, kept across restarts. Monotonic clock within a boot. */
-    static int recentOpens(String saved, long now) {
-        return countIn(saved, now, MSG_WINDOW_MS);
-    }
-
-    static String addOpen(String saved, long now) {
-        return append(saved, now, MSG_WINDOW_MS);
-    }
-
-    /** Counts this open. Returns true if it is allowed, false if it was one too many. */
-    static boolean countMessagingOpen(Context c, String pkg) {
-        long now = android.os.SystemClock.elapsedRealtime();
-        android.content.SharedPreferences p = st(c);
-        String saved = p.getInt("opensBoot", -2) == bootCount(c) ? p.getString("opens_" + pkg, "") : "";
-        if (recentOpens(saved, now) >= MSG_OPENS) {
-            lockMessaging(c, pkg);
-            return false;
-        }
-        p.edit().putInt("opensBoot", bootCount(c)).putString("opens_" + pkg, addOpen(saved, now)).apply();
-        return true;
-    }
-
-    static int messagingOpens(Context c, String pkg) {
-        SharedPreferences p = st(c);
-        return p.getInt("opensBoot", -2) != bootCount(c) ? 0
-                : recentOpens(p.getString("opens_" + pkg, ""), android.os.SystemClock.elapsedRealtime());
-    }
-
-    static void lockMessaging(Context c, String pkg) {
-        long now = System.currentTimeMillis();
-        st(c).edit().putLong("mlMark_" + pkg, android.os.SystemClock.elapsedRealtime())
-                .putInt("mlBoot_" + pkg, bootCount(c)).putLong("mlWall_" + pkg, now + MSG_LOCK_MS)
-                .putString("opens_" + pkg, "").apply();
-        markEscape(c, MSG_LOCK_MS);
-    }
-
-    static long messagingLockLeft(Context c, String pkg) {
-        android.content.SharedPreferences p = st(c);
-        if (p.getLong("mlWall_" + pkg, 0) == 0) return 0;
-        return Timed.remaining(p.getInt("mlBoot_" + pkg, -2) == bootCount(c), p.getLong("mlMark_" + pkg, 0),
-                MSG_LOCK_MS, android.os.SystemClock.elapsedRealtime(),
-                p.getLong("mlWall_" + pkg, 0), System.currentTimeMillis());
-    }
-
-    // ---- Escape lock: when one exit closes, the others close with it.
-
-    /** Shut the attention sinks for this long, unless they're already shut for longer. */
-    static void markEscape(Context c, long ms) {
-        if (emergencyActive(c)) return;
-        if (escapeLeft(c) >= ms) return;
-        long now = System.currentTimeMillis();
-        st(c).edit().putLong("escMark", android.os.SystemClock.elapsedRealtime())
-                .putInt("escBoot", bootCount(c)).putLong("escDur", ms)
-                .putLong("escWall", now + ms).apply();
-    }
-
-    static long escapeLeft(Context c) {
-        android.content.SharedPreferences p = st(c);
-        return Timed.remaining(p.getInt("escBoot", -2) == bootCount(c), p.getLong("escMark", 0),
-                p.getLong("escDur", 0), android.os.SystemClock.elapsedRealtime(),
-                p.getLong("escWall", 0), System.currentTimeMillis());
-    }
-
-    /** Why an attention sink is shut right now, or null when its usual gate applies. */
-    static String sinkShut(Context c) {
-        if (emergencyActive(c)) return null;
-        long foc = focusLeft(c);
-        if (foc > 0) return "Study focus, " + minutes(foc) + " more min.";
-        return sinkReason(escapeLeft(c), grayWindow());
-    }
-
-    static long minutes(long ms) {
-        return (ms + 59_999) / 60_000;
-    }
-
-    static String sinkReason(long escapeLeftMs, boolean protectedHours) {
-        if (protectedHours) return "Feeds and videos are shut until 08:30.";
-        if (escapeLeftMs > 0) {
-            long min = (escapeLeftMs + 59_999) / 60_000;
-            return "Messages are shut for a while, so the other exits are shut too, for " + min + " more min.";
-        }
-        return null;
-    }
-
-    // Emergency exit: Gate's rules are off until this time. Always logged.
-    static boolean emergencyActive(Context c) {
-        return System.currentTimeMillis() < st(c).getLong("emergencyUntil", 0);
-    }
-
-    static final long EMERGENCY_MS = 30 * 60_000L;
-
-    static void startEmergency(Context c) {
-        long now = System.currentTimeMillis();
-        android.content.SharedPreferences.Editor e = st(c).edit();
-        e.putLong("emergencyUntil", now + EMERGENCY_MS);
-        e.putLong("cooldownUntil", 0).putLong("cdWall", 0);
-        e.putLong("escWall", 0).putLong("escDur", 0).putLong("focWall", 0);
-        for (String m : Config.MESSAGING) e.putLong("mlWall_" + m, 0).putLong("mlMark_" + m, 0);
-        // The night lock and the morning ritual are only paused with the rest. They come back after.
-        e.putLong("setOpenAt", now).putLong("setOpenUntil", now + SETTINGS_OPEN_MS);
-        e.apply();
-        GateLog.add(c, GateLog.EMERGENCY, "Emergency exit", null, 30);
-    }
-
-    static long visitEndedAt(Context c, String pkg) {
-        return st(c).getLong("visitEnd_" + pkg, 0);
-    }
-
-    /** True while Gate's own settings are closed: protected hours, and no unlock in progress. */
-    static boolean settingsLocked(Context c, long now) {
-        if (!protectedNow(c)) return false;
-        return !settingsOpenAt(st(c).getLong("setOpenAt", 0), st(c).getLong("setOpenUntil", 0), now);
-    }
-
-    static boolean settingsOpenAt(long openAt, long openUntil, long now) {
-        return openAt > 0 && now >= openAt && now < openUntil;
-    }
-
-    static long settingsOpensAt(Context c) {
-        long at = st(c).getLong("setOpenAt", 0);
-        return at > System.currentTimeMillis() ? at : 0;
-    }
-
-    static void requestSettingsUnlock(Context c) {
-        long now = System.currentTimeMillis();
-        if (settingsOpensAt(c) > 0) return; // already waiting
-        st(c).edit().putLong("setOpenAt", now + SETTINGS_WAIT_MS)
-                .putLong("setOpenUntil", now + SETTINGS_WAIT_MS + SETTINGS_OPEN_MS).apply();
-    }
+    // ---- Night and morning
 
     static void markNightOverride(Context c) {
-        st(c).edit().putString("nightOverride", today()).apply();
+        st(c).edit().putString("nightOverride", Clock.today()).apply();
     }
 
     static void markMorningDone(Context c) {
-        st(c).edit().putString("morningDone", today()).apply();
+        st(c).edit().putString("morningDone", Clock.today()).apply();
+    }
+
+    private static String week() {
+        LocalDate d = Clock.day();
+        return d.get(IsoFields.WEEK_BASED_YEAR) + "-W" + d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
     }
 
     static boolean canSkip(Context c) {
-        return !weekKey().equals(st(c).getString("skipWeek", ""));
+        return !week().equals(st(c).getString("skipWeek", ""));
     }
 
     static void useSkip(Context c) {
-        st(c).edit().putString("skipWeek", weekKey()).putString("morningDone", today()).apply();
+        st(c).edit().putString("skipWeek", week()).putString("morningDone", Clock.today()).apply();
     }
 
-    /** why: a short line for the break screen. */
-    static void startCooldown(Context c, String why) {
-        st(c).edit().putString("cdWhy", why).putLong("cdMark", android.os.SystemClock.elapsedRealtime())
-                .putInt("cdBoot", bootCount(c))
-                .putLong("cdWall", System.currentTimeMillis() + COOLDOWN_MS).apply();
+    /** Today's one thing: from the Michalis OS brief, or typed today on Gate's home or in the morning. */
+    static String oneThing(Context c) {
+        OsDay d = OsDay.today(c);
+        if (d != null) return d.outcome;
+        return Clock.today().equals(st(c).getString("pDay", "")) ? st(c).getString("p1", "").trim() : "";
     }
+
+    // ---- Counting words
 
     /**
-     * Counts words of three letters or more. Each distinct word counts at most three times,
+     * For the night lock: words of three letters or more, each distinct word at most three times,
      * so typing "aaa aaa aaa" for two minutes doesn't get you through.
      */
     static int words(CharSequence text) {
@@ -451,18 +313,12 @@ final class Rules {
         int n = 0;
         for (String w : text.toString().toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
             if (w.length() < 3) continue;
-            int k = seen.merge(w, 1, Integer::sum);
-            if (k <= 3) n++;
+            if (seen.merge(w, 1, Integer::sum) <= 3) n++;
         }
         return n;
     }
 
-    /** Whether the screen should be grey right now. Used by the service and by the repair alarm. */
-    static boolean grayWanted(Context c) {
-        return Config.get(c).grayOn && grayWindow() && !emergencyActive(c);
-    }
-
-    /** Plain word count for the journal: every word counts, in any language. */
+    /** For the journal: every word counts, in any language. */
     static int journalWords(CharSequence text) {
         if (text == null) return 0;
         int n = 0;

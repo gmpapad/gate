@@ -113,7 +113,8 @@ def stays(pkg, secs=4):
     until(lambda: top()[0] == pkg, 8, 0.3, f"{pkg} on top")
     end = time.time() + secs
     while time.time() < end:
-        assert top()[0] == pkg, f"{pkg} was covered by {top()}"
+        t = top()[0]  # empty for a moment between two apps
+        assert t in (pkg, ""), f"{pkg} was covered by {top()}"
         time.sleep(0.5)
 
 
@@ -124,6 +125,23 @@ def diag(n=40):
 def pref(key):
     m = re.search(rf'name="{re.escape(key)}"(?: value="([^"]*)"\s*/>|>([^<]*)<)', sh(f"run-as {GATE} cat shared_prefs/state.xml"))
     return (m.group(1) or m.group(2)) if m else None
+
+
+def cfg_pref(key):
+    x = sh(f"run-as {GATE} cat shared_prefs/cfg.xml")
+    m = re.search(rf'name="{re.escape(key)}"(?: value="([^"]*)"\s*/>|>([^<]*)<)', x)
+    return (m.group(1) or m.group(2)) if m else None
+
+
+def lock(name, minutes):
+    """State for one of Gate's timers, as if it had just started."""
+    ms = int(minutes * 60000)
+    up = int(float(sh("cat /proc/uptime").split()[0]) * 1000)
+    return {f"lk_dur_{name}": ms, f"lk_mark_{name}": up, f"lk_end_{name}": int(sh("date +%s")) * 1000 + ms}
+
+
+def wait_log(text, secs=20):
+    until(lambda: text in diag(60), secs, 1, f"'{text}' in Gate's log")
 
 
 def set_time(hhmm, day="2026-12-28"):
@@ -143,6 +161,9 @@ def service(on=True):
 
 def fresh(time_="14:00", morning_done=True, **cfg):
     """Clean Gate state, service running, home screen showing."""
+    # Android restarts Gate at once while it may read notifications, and Gate would then write its
+    # old state over the new one.
+    sh(f"cmd notification disallow_listener {GATE}/{GATE}.NotifWatcher")
     service(False)
     sh(f"am force-stop {GATE}")
     for p in ("com.whatsapp", "com.instagram.android", "fr.vinted", "com.google.android.keep", "com.example.bank"):
@@ -151,9 +172,15 @@ def fresh(time_="14:00", morning_done=True, **cfg):
     day = sh("date +%Y-%m-%d")
     boot = sh("settings get global boot_count")
     st = "<map><boolean name=\"init\" value=\"true\" />"
+    state = cfg.pop("state", {})
+    if callable(state):
+        state = state()  # timers need the clock that was just set
+    for k in list(state):
+        if k.startswith("lk_dur_"):
+            st += f'<int name="lk_boot_{k[7:]}" value="{boot}" />'
     if morning_done:
         st += f'<string name="morningDone">{day}</string>'
-    for k, v in cfg.pop("state", {}).items():
+    for k, v in state.items():
         st += f'<long name="{k}" value="{v}" />' if isinstance(v, int) else f'<string name="{k}">{v}</string>'
     st += "</map>"
     c = "<map>"
@@ -162,11 +189,14 @@ def fresh(time_="14:00", morning_done=True, **cfg):
               else f'<int name="{k}" value="{v}" />' if isinstance(v, int)
               else f'<string name="{k}">{v}</string>')
     c += "</map>"
-    sh(f"run-as {GATE} mkdir -p shared_prefs files")
+    sh("settings put global auto_time 1; settings put global auto_time_zone 1")
+    sh(f"run-as {GATE} mkdir -p shared_prefs files; run-as {GATE} rm -f shared_prefs/stats.xml")
     for name, body in (("state", st), ("cfg", c)):
         subprocess.run(["adb", "shell", f"run-as {GATE} sh -c 'cat > shared_prefs/{name}.xml'"], input=body, text=True)
     sh(f"run-as {GATE} rm -f files/diag.log files/notes.jsonl files/log.jsonl")
+    sh(f"am force-stop {GATE}")
     home()
+    sh(f"cmd notification allow_listener {GATE}/{GATE}.NotifWatcher")
     service(True)
     adb("logcat", "-c")
 

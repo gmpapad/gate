@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Settings, kept in SharedPreferences and cached in memory. */
 final class Config {
@@ -40,7 +41,23 @@ final class Config {
         DEFAULT_MODES.put("com.facebook.katana", WAIT);
     }
 
-    static final String DEFAULT_SITES = "instagram.com\nyoutube.com\nyoutu.be\nvinted\ntemu";
+    /** Other well-known feeds. Behind the gate unless you choose otherwise. */
+    static final Set<String> FEEDS = new HashSet<>(Arrays.asList(
+            "com.instagram.barcelona", "com.instagram.lite", "com.facebook.lite",
+            "com.zhiliaoapp.musically.go", "com.ss.android.ugc.trill", "com.twitter.android",
+            "com.reddit.frontpage", "com.snapchat.android", "tv.twitch.android.app",
+            "com.pinterest", "com.ninegag.android.app", "com.shein.sheinside",
+            "com.alibaba.aliexpresshd", "xyz.blueskyweb.app"));
+
+    static final String DEFAULT_SITES = "instagram.com\nyoutube.com\nyoutu.be\nvinted\ntemu\n"
+            + "tiktok.com\nfacebook.com\nx.com\nreddit.com\nthreads";
+
+    /** Half an hour in the afternoon and 25 minutes in the evening, together. */
+    static final int DEFAULT_FEED_MIN = 55;
+
+    /** What to do instead. Your own list, one per line, shown when Gate stops you. */
+    static final String DEFAULT_INSTEAD = "Walk around the block\nTen push-ups\nSketch what's in front of you\n"
+            + "Play one song\nMake something warm to drink";
 
     /** Apps where "only when someone wrote" makes sense. Call screens in these always pass. */
     static final Set<String> MESSAGING = new HashSet<>(Arrays.asList(
@@ -48,7 +65,12 @@ final class Config {
             "org.thoughtcrime.securesms", "com.tencent.mm", "com.google.android.apps.messaging",
             "com.viber.voip", "com.discord"));
 
-    /** Never put a gate in front of these. */
+    /** Apps for calls and meetings that aren't chat apps. */
+    static final Set<String> CALLS = new HashSet<>(Arrays.asList(
+            "com.google.android.apps.tachyon", "com.google.android.apps.meetings",
+            "us.zoom.videomeetings", "com.microsoft.teams", "com.skype.raider"));
+
+    /** Can't be put behind the gate. */
     static final Set<String> NEVER_GATE = new HashSet<>(Arrays.asList(
             "com.android.settings", "com.google.android.dialer", "com.android.dialer",
             "com.google.android.apps.nexuslauncher", "com.android.launcher3",
@@ -58,14 +80,13 @@ final class Config {
     /** Open during the night lock, the morning ritual and a loop cooldown. */
     static final Set<String> SURVIVAL = new HashSet<>(Arrays.asList(
             "com.google.android.dialer", "com.android.dialer", "com.google.android.contacts",
-            "com.google.android.deskclock", "com.android.deskclock",
-            "com.google.android.calendar", "com.google.android.apps.maps",
-            "com.google.android.GoogleCamera", "com.google.android.apps.walletnfcrel",
-            "com.google.android.apps.messaging", "com.google.android.apps.authenticator2",
+            "com.android.contacts", "com.google.android.deskclock", "com.android.deskclock",
+            "com.google.android.calendar", "com.android.calendar", "com.google.android.apps.maps",
+            "com.google.android.GoogleCamera", "com.android.camera2",
+            "com.google.android.apps.walletnfcrel", "com.google.android.apps.messaging",
+            "com.google.android.apps.authenticator2", "com.azure.authenticator",
             "com.google.android.calculator", "com.x8bit.bitwarden", "com.onepassword.android",
-            "com.google.android.apps.nexuslauncher", "com.android.launcher3",
-            "com.android.emergency", "com.google.android.apps.safetyhub",
-            "com.google.android.apps.photos", "com.android.camera2",
+            "com.google.android.apps.safetyhub", "com.google.android.apps.photos",
             "com.google.android.keep"));
 
     /** Buttons on the break screen: label, then the first installed package wins. */
@@ -82,7 +103,9 @@ final class Config {
             "com.google.android.gms", "com.google.android.providers.media.module",
             "com.android.providers.media.module", "com.google.android.documentsui",
             "com.android.documentsui", "com.google.android.permissioncontroller",
-            "com.android.permissioncontroller", "com.google.android.inputmethod.latin"));
+            "com.android.permissioncontroller", "com.google.android.inputmethod.latin",
+            "com.android.inputmethod.latin", "com.android.credentialmanager",
+            "com.google.android.webview", "com.google.android.as"));
 
     static final class Snapshot {
         Map<String, Integer> modes;
@@ -93,21 +116,31 @@ final class Config {
         boolean tabsOn;
         boolean nudgeOn;
         boolean keepOn;
-        long pauseUntil;
         boolean nightOn;
         boolean morningOn;
         boolean loopOn;
         boolean grayOn;
-        /** Home-screen shortcuts: {name, digits}. */
+        boolean quietOn;
+        /** People with a number: {name, digits}. */
         List<String[]> vips;
 
+        int feedMin;
+        List<String> instead;
+        private final Map<String, Integer> known = new ConcurrentHashMap<>();
+
+        /** Your choice, or the default: known feeds, unknown browsers and newly installed games wait. */
         int mode(String pkg) {
+            if (pkg == null) return OFF;
             Integer m = modes.get(pkg);
-            return m == null ? OFF : m;
+            if (m != null) return m;
+            m = DEFAULT_MODES.get(pkg);
+            if (m != null) return m;
+            if (FEEDS.contains(pkg)) return WAIT;
+            return known.computeIfAbsent(pkg, p -> Apps.newDistraction(p) || Apps.unknownBrowser(p) ? WAIT : OFF);
         }
 
-        boolean paused() {
-            return System.currentTimeMillis() < pauseUntil;
+        boolean messaging(String pkg) {
+            return MESSAGING.contains(pkg) || mode(pkg) == PEOPLE;
         }
 
         boolean isPerson(CharSequence title) {
@@ -141,6 +174,11 @@ final class Config {
         return c.getApplicationContext().getSharedPreferences("cfg", Context.MODE_PRIVATE);
     }
 
+    /** Installed apps changed, so what is "new" may have changed too. */
+    static void forget() {
+        cache = null;
+    }
+
     static Snapshot get(Context c) {
         Snapshot s = cache;
         if (s != null) return s;
@@ -162,17 +200,22 @@ final class Config {
         s.tabsOn = p.getBoolean("tabsOn", true);
         s.nudgeOn = p.getBoolean("nudgeOn", true);
         s.keepOn = p.getBoolean("keepOn", true);
-        s.pauseUntil = p.getLong("pauseUntil", 0);
+        s.feedMin = Math.max(0, Math.min(240, p.getInt("feedMin", DEFAULT_FEED_MIN)));
+        s.instead = new ArrayList<>();
+        for (String line : p.getString("instead", DEFAULT_INSTEAD).split("\n")) {
+            if (!line.trim().isEmpty()) s.instead.add(line.trim());
+        }
         s.nightOn = p.getBoolean("nightOn", true);
         s.morningOn = p.getBoolean("morningOn", true);
         s.loopOn = p.getBoolean("loopOn", true);
         s.grayOn = p.getBoolean("grayOn", true);
+        s.quietOn = p.getBoolean("quietOn", true);
         s.vips = new ArrayList<>();
         for (String line : p.getString("vips", "").split("\n")) {
             int comma = line.lastIndexOf(',');
             if (comma <= 0) continue;
             String name = line.substring(0, comma).trim();
-            String digits = line.substring(comma + 1).replaceAll("[^0-9]", "");
+            String digits = phone(line.substring(comma + 1));
             if (!name.isEmpty() && digits.length() >= 6) s.vips.add(new String[]{name, digits});
         }
         cache = s;
@@ -186,9 +229,8 @@ final class Config {
     static String vipsRaw(Context c) { return sp(c).getString("vips", ""); }
 
     /**
-     * One list for the settings screen. A line is "Name" or "Name, number". People with a number
-     * also get a button that opens their chat; every name unlocks WhatsApp and Messenger when
-     * that person writes.
+     * One list for the settings screen. A line is "Name" or "Name, number". A message from anyone on
+     * it always gets you in, and people with a number also get a call button.
      */
     static String peopleCombinedRaw(Context c) {
         StringBuilder sb = new StringBuilder();
@@ -217,7 +259,7 @@ final class Config {
             if (t.isEmpty()) continue;
             int comma = t.lastIndexOf(',');
             String name = comma > 0 ? t.substring(0, comma).trim() : t;
-            String digits = comma > 0 ? t.substring(comma + 1).replaceAll("[^0-9]", "") : "";
+            String digits = comma > 0 ? phone(t.substring(comma + 1)) : "";
             if (name.isEmpty()) continue;
             names.append(name).append('\n');
             if (digits.length() >= 6) vips.append(name).append(", ").append(digits).append('\n');
@@ -225,6 +267,14 @@ final class Config {
         sp(c).edit().putString("people", names.toString().trim())
                 .putString("vips", vips.toString().trim()).apply();
         cache = null;
+    }
+
+    /** "+30 69 12" and "0030 69 12" become "+306912". A number without a country code stays as typed. */
+    static String phone(String raw) {
+        String t = raw.trim();
+        String digits = t.replaceAll("[^0-9]", "");
+        if (t.startsWith("+")) return "+" + digits;
+        return digits.startsWith("00") ? "+" + digits.substring(2) : digits;
     }
 
     static final String DEFAULT_OS_URL = "https://claude.ai/artifact/WA54aVeezDhpM6NnisH2HN";
@@ -241,9 +291,8 @@ final class Config {
         sp(c).edit().putString("docUrl", url.trim()).apply();
     }
 
-    static void setVips(Context c, String raw) {
-        sp(c).edit().putString("vips", raw.trim()).apply();
-        cache = null;
+    static boolean flag(Context c, String key) {
+        return sp(c).getBoolean(key, true); // every switch starts on
     }
 
     static void setFlag(Context c, String key, boolean on) {
@@ -251,35 +300,70 @@ final class Config {
         cache = null;
     }
 
-    static void save(Context c, String people, String sites, int threshold, int waitSec) {
+    static String insteadRaw(Context c) { return sp(c).getString("instead", DEFAULT_INSTEAD); }
+
+    static long since(Context c) { return sp(c).getLong("since", Long.MAX_VALUE); }
+
+    static void addSite(Context c, String site) {
+        sp(c).edit().putString("sites", (sitesRaw(c).trim() + "\n" + site).trim()).apply();
+        cache = null;
+    }
+
+    /** Settings from before version 0.15 keep their meaning. */
+    static void upgrade(Context c) {
+        SharedPreferences p = sp(c);
+        SharedPreferences.Editor e = p.edit().putLong("since", System.currentTimeMillis())
+                .remove("pauseUntil").remove("travel");
+        String json = p.getString("modes", null);
+        if (json != null) {
+            // An app you had set to "opens normally" was simply missing from the list.
+            Map<String, Integer> m = parseModes(json);
+            for (String k : DEFAULT_MODES.keySet()) m.putIfAbsent(k, OFF);
+            e.putString("modes", new JSONObject(m).toString());
+        }
+        StringBuilder vips = new StringBuilder();
+        for (String l : p.getString("vips", "").split("\n")) {
+            int comma = l.lastIndexOf(',');
+            if (comma <= 0) continue;
+            String n = l.substring(comma + 1).trim();
+            // These were typed with a country code but without the plus.
+            if (!n.isEmpty() && !n.startsWith("+") && !n.startsWith("0")) n = "+" + n;
+            vips.append(l, 0, comma).append(", ").append(n).append('\n');
+        }
+        e.putString("vips", vips.toString().trim());
+        String sites = p.getString("sites", null);
+        if (sites != null) {
+            Set<String> have = new HashSet<>();
+            for (String l : sites.split("\n")) have.add(cleanSite(l));
+            StringBuilder sb = new StringBuilder(sites.trim());
+            for (String d : DEFAULT_SITES.split("\n")) if (have.add(d)) sb.append('\n').append(d);
+            e.putString("sites", sb.toString().trim());
+        }
+        e.apply();
+        cache = null;
+    }
+
+    static void save(Context c, String sites, String instead, int threshold, int waitSec, int feedMin) {
         sp(c).edit()
-                .putString("people", people.trim())
                 .putString("sites", sites.trim())
+                .putString("instead", instead.trim())
+                .putInt("feedMin", Math.max(0, Math.min(240, feedMin)))
                 .putInt("threshold", threshold)
                 .putInt("wait", waitSec)
                 .apply();
         cache = null;
     }
 
-    static void setPauseUntil(Context c, long until) {
-        sp(c).edit().putLong("pauseUntil", until).apply();
-        cache = null;
-    }
-
     static void setMode(Context c, String pkg, int mode) {
         Map<String, Integer> m = new HashMap<>(get(c).modes);
-        if (mode == OFF) m.remove(pkg);
-        else m.put(pkg, mode);
+        m.put(pkg, mode); // "opens normally" is saved too, so a default can't bring the gate back
         sp(c).edit().putString("modes", new JSONObject(m).toString()).apply();
         cache = null;
     }
 
     private static Map<String, Integer> parseModes(String json) {
         Map<String, Integer> m = new HashMap<>();
-        if (json == null) {
-            m.putAll(DEFAULT_MODES);
-            return m;
-        }
+        if (json == null) return m;
         try {
             JSONObject o = new JSONObject(json);
             Iterator<String> it = o.keys();

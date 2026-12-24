@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Rapid-use counting, cooldown timing, journal counting and one-entry-per-day saving. */
+/** Counting openings, break timing, journal counting and one-entry-per-day saving. */
 public class StabilityTest {
 
     private static final long W = Rules.LOOP_WINDOW_MS;
@@ -53,8 +53,17 @@ public class StabilityTest {
     }
 
     @Test
-    public void cooldownSurvivesARestartAndEnds() {
-        long d = Rules.COOLDOWN_MS;
+    public void threeMessageOpeningsInTenMinutesAreFineTheFourthIsNot() {
+        long w = Rules.MSG_WINDOW_MS;
+        String s = Rules.append(Rules.append(Rules.append("", 0, w), 60_000, w), 200_000, w);
+        assertEquals(Rules.MSG_OPENS, Rules.countIn(s, 200_000, w));
+        assertEquals(Rules.MSG_OPENS + 1, Rules.countIn(Rules.append(s, 500_000, w), 500_000, w));
+        assertEquals(2, Rules.countIn(Rules.append(s, 700_000, w), 700_000, w)); // the first two are old by now
+    }
+
+    @Test
+    public void aBreakSurvivesARestartAndEnds() {
+        long d = Rules.BREAK_MIN * 60_000L;
         assertEquals(d - 60_000, Timed.remaining(true, 1_000, d, 61_000, 0, 0));
         assertEquals(0, Timed.remaining(true, 1_000, d, 1_000 + d, 0, 0));
     }

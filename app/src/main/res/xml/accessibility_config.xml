@@ -5,5 +5,5 @@
     android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:description="@string/a11y_desc"
-    android:notificationTimeout="150"
+    android:notificationTimeout="0"
     android:settingsActivity="com.gmpapadopoulos.gate.MainActivity" />

@@ -3,90 +3,14 @@ package com.gmpapadopoulos.gate;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 import java.util.Arrays;
 
-/** The parts that decide things: grey-screen save and restore, rule order, name matching. */
+/** Reading notifications and matching names. */
 public class ReliabilityTest {
-
-    // Grey screen
-
-    @Test
-    public void greyOnRemembersWhatWasThereBefore() {
-        Gray.Result r = Gray.step(true, new Gray.State(false, 0, -1), 1, 12);
-        assertTrue(r.next.ours);
-        assertEquals(1, r.next.prevOn);
-        assertEquals(12, r.next.prevMode);
-        assertEquals(Integer.valueOf(0), r.setMode);
-        assertNull(r.setEnabled);
-    }
-
-    @Test
-    public void greyOffPutsBackTheOriginalSettings() {
-        Gray.State before = new Gray.State(true, 1, 12);
-        Gray.Result r = Gray.step(false, before, 1, 0);
-        assertEquals(Integer.valueOf(12), r.setMode);
-        assertEquals(Integer.valueOf(1), r.setEnabled);
-        assertFalse(r.next.ours);
-    }
-
-    @Test
-    public void greyOffSwitchesTheFilterOffWhenItWasOffBefore() {
-        Gray.Result r = Gray.step(false, new Gray.State(true, 0, -1), 1, 0);
-        assertNull(r.setMode);
-        assertEquals(Integer.valueOf(0), r.setEnabled);
-    }
-
-    @Test
-    public void greyOffDoesNothingWhenGateDidNotTurnItOn() {
-        Gray.Result r = Gray.step(false, new Gray.State(false, 0, -1), 1, 0);
-        assertNull(r.setMode);
-        assertNull(r.setEnabled);
-        assertFalse(r.next.ours);
-    }
-
-    @Test
-    public void greyOnTwiceKeepsTheFirstMemory() {
-        Gray.State first = Gray.step(true, new Gray.State(false, 0, -1), 1, 12).next;
-        Gray.Result again = Gray.step(true, first, 1, 0);
-        assertEquals(12, again.next.prevMode);
-        assertNull(again.setMode);
-        assertNull(again.setEnabled);
-    }
-
-    // Which rule wins
-
-    @Test
-    public void nightBeatsEverythingForUnsafeApps() {
-        assertEquals(Rules.NIGHT, Rules.pick(true, true, true, false, false));
-    }
-
-    @Test
-    public void breakBeatsMorningRitual() {
-        assertEquals(Rules.COOLDOWN, Rules.pick(false, true, true, false, false));
-    }
-
-    @Test
-    public void morningAppliesWhenNothingElseDoes() {
-        assertEquals(Rules.MORNING, Rules.pick(false, false, true, false, false));
-    }
-
-    @Test
-    public void safeAppsAreNeverBlocked() {
-        assertNull(Rules.pick(true, true, true, true, true));
-        assertNull(Rules.pick(false, true, true, false, true));
-    }
-
-    @Test
-    public void anAppSafeByDayCanStillBeBlockedAtNight() {
-        assertEquals(Rules.NIGHT, Rules.pick(true, false, false, false, true));
-    }
-
-    // Notifications and names
 
     @Test
     public void messageCountsAreReadInEnglishAndGreek() {

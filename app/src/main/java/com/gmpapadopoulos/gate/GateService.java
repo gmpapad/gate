@@ -1,678 +1,867 @@
 package com.gmpapadopoulos.gate;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.KeyguardManager;
+import android.app.NotificationManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
-import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.provider.Settings;
+import android.media.AudioManager;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Toast;
 
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Locale;
-import java.util.Set;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Notices which app (or which site in a browser) comes to the front, and shows the gate when needed.
+ * Sees which app, or which site in a browser, is on screen, asks {@link Policy} whether that is
+ * all right, and puts a Gate screen in front when it isn't.
+ *
+ * Three things feed it: events from Android (fast, but some go missing), a look at the screen every
+ * ten seconds and after anything suspicious (slow, but certain), and a check after every Gate
+ * screen that it really appeared.
  */
 public class GateService extends AccessibilityService {
 
     static volatile GateService instance;
+    /** For the Health screen. */
     static volatile String lastAddress = "";
-    static volatile String lastFgPkg = "";
-    static volatile long lastFgAt;
 
-    /** Key (package name, or "site:" + site) -> wall-clock time until which it's open. */
-    static final Map<String, Long> openUntil = new ConcurrentHashMap<>();
-    /** Key -> wall-clock time. Lets the next open through once, right after passing the gate. */
-    static final Map<String, Long> passOnce = new ConcurrentHashMap<>();
+    /** A feed opened at the gate: until when, and what you said you came for. Internal timer. */
+    static final class Pass {
+        final long start;
+        final long end;
+        final String reason;
+
+        Pass(long start, long end, String reason) {
+            this.start = start;
+            this.end = end;
+            this.reason = reason;
+        }
+
+        boolean open(long now) {
+            return now < end;
+        }
+    }
+
+    /** Package name, or "site:" and the site -> its pass. */
+    static final Map<String, Pass> passes = new ConcurrentHashMap<>();
+    /** The app or site you just turned back from at the gate, and when. */
+    static volatile String leavingKey;
+    static volatile long leavingAt;
+    /** The app just opened from the gate. Arriving there is the same opening, not a second one. */
+    static volatile String arrivingPkg;
+    static volatile long arrivingAt;
+
+    private static final long TICK_MS = 10_000;
+    private static final long SAME_VISIT_MS = 3 * 60_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Boolean> activityCache = new HashMap<>();
-    private final Map<String, Runnable> expiryTasks = new HashMap<>();
-    private final Runnable browserRecheck = this::checkBrowserNow;
-
-    private String fgPkg;
-    private final TabPace tabs = new TabPace();
+    private final TabPace pace = new TabPace();
+    private final Toolbar toolbar = new Toolbar();
+    private final Set<String> halfNudged = new HashSet<>();
     private Nudge nudge;
 
-    /** Continuous time in the app on screen, screen-on time only. */
+    /** The app on screen, its last known activity, and whether Gate is holding a screen over it. */
+    private String fg;
+    private String fgCls = "";
+    private boolean blocked;
+
     private long stayMs;
     private long lastTickAt;
     private int nudgedMinute;
-    /** What you said you came for, and for how long, per opened app or site. */
-    static final Map<String, String> openReason = new ConcurrentHashMap<>();
-    static final Map<String, Long> openSince = new ConcurrentHashMap<>();
-    private final Set<String> halfNudged = new HashSet<>();
+    private int ticks;
 
-    /** Android says a mode changed: put grey back at once instead of at the next check. */
-    private final android.content.BroadcastReceiver modeWatcher = new android.content.BroadcastReceiver() {
-        @Override
-        public void onReceive(android.content.Context c, Intent i) {
-            handler.postDelayed(GateService.this::enforceGray, 400);
-        }
-    };
+    /** For "same visit": when each messaging app was left, and what was opened since. */
+    private final Map<String, Long> leftAt = new HashMap<>();
+    private boolean sinceBasic;
+    private boolean sinceHome;
+
+    /** The gated site Gate is holding a screen over, or null. */
+    private String blockedSite;
+    /** The gated page last seen in the browser. It counts as open until something else is seen. */
+    private String site;
+    /** A feed that was opened and may still be playing in a corner after it was left: key -> package. */
+    private final Map<String, String> maybePlaying = new HashMap<>();
+    private String tabKind = "";
     private long browserCheckedAt;
-    private long siteCooldownUntil;
-    private long lastGateAt;
-    private String lastGateKey;
+    private boolean browserBusy;
+    private long webAppSince;
+    private int backTries;
+    private long screenOffAt;
+    private long lookedAt;
+    private long recentsCheckedAt;
+    private long recentsClosedAt;
+    private long guardCheckedAt;
 
-    /**
-     * The app Gate is holding a screen over right now. While it stays on top without permission,
-     * Gate keeps re-showing its screen and, if that fails twice, sends you Home.
-     */
-    private String blockedPkg;
-    private Intent lastScreen;
+    private Intent screen;
+    private String screenKey;
+    private long screenAt;
     private int screenTries;
-    private final Runnable verifyTask = this::verifyBlocked;
 
-    private final Runnable tickTask = new Runnable() {
+    private HandlerThread readerThread;
+    private Handler reader;
+
+    private final Runnable tickTask = this::tick;
+    private final Runnable lookTask = () -> safely("look at the screen", () -> look(true));
+    private final Runnable verifyTask = () -> safely("check the Gate screen", this::verify);
+    private final Runnable browserTask = () -> safely("check the browser", this::checkBrowser);
+    private final Runnable expiryTask = () -> safely("end a pass", () -> look(false));
+    private final Runnable keepTask = this::watchKeep;
+
+    private final BroadcastReceiver watcher = new BroadcastReceiver() {
         @Override
-        public void run() {
-            tick();
-            handler.postDelayed(this, 10_000);
+        public void onReceive(Context c, Intent i) {
+            safely("handle " + i.getAction(), () -> heard(i.getAction()));
         }
     };
+
+    // ---- Life of the service
 
     @Override
     protected void onServiceConnected() {
         instance = this;
-        long lastAlive = Rules.st(this).getLong("aliveA11y", 0);
-        long nowWall = System.currentTimeMillis();
-        if (lastAlive > 0 && nowWall - lastAlive > 90_000) {
-            Diag.log(this, "Gate service was off for about " + ((nowWall - lastAlive) / 60_000) + " min");
-        }
-        Diag.log(this, "Gate service connected");
-        nudge = new Nudge(this, handler);
-        try {
-            android.content.IntentFilter f = new android.content.IntentFilter(
-                    android.app.NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED);
-            f.addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                registerReceiver(modeWatcher, f, RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(modeWatcher, f);
-            }
-        } catch (Throwable t) {
-            Diag.e(this, "watch modes", t);
-        }
-        RepairReceiver.arm(this);
-        Rules.init(this);
-        // Whatever is on screen right now gets judged at once, without waiting for the next switch.
-        handler.postDelayed(() -> reconcile(false), 500);
-        Keeper.watch(this);
-        Keeper.repair(this);
-        handler.removeCallbacks(tickTask);
-        handler.post(tickTask);
-    }
-
-    /** Every 10 seconds: keep grayscale in line, and catch a rule that starts while you're in an app. */
-    private void tick() {
-        Rules.st(this).edit().putLong("aliveA11y", System.currentTimeMillis()).apply();
-        enforceGray();
-        Quiet.apply(this, Quiet.wanted(this));
-        Keeper.repair(this);
-        if (usable()) {
-            long now = SystemClock.elapsedRealtime();
-            stayMs += Math.min(15_000, Math.max(0, now - lastTickAt));
-            lastTickAt = now;
-            reconcile(true);
-            checkBrowserNow(); // a still page sends no events, so look here too
-            midwayNudges();
-        } else {
-            stayMs = 0; // screen off or locked: that stay is over
-            nudgedMinute = 0;
-            lastTickAt = SystemClock.elapsedRealtime();
-        }
-    }
-
-    /** Screen on and unlocked. Nothing gets judged or shown on the lock screen. */
-    private boolean usable() {
-        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
-        android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
-        return (pm == null || pm.isInteractive()) && (km == null || !km.isKeyguardLocked());
-    }
-
-    /** Popups in the middle of a stay: halfway through a feed, and at long stretches elsewhere. */
-    private void midwayNudges() {
-        Config.Snapshot s = Config.get(this);
-        String pkg = fgPkg;
-        if (!s.nudgeOn || pkg == null || pkg.equals(getPackageName()) || pkg.equals(blockedPkg)) return;
-
-        String key = pkg;
-        boolean browser = Browsers.isBrowser(pkg);
-        if (browser) {
-            String site = s.matchSite(lastAddress);
-            if (site != null) key = "site:" + site;
-        }
-        Long until = openUntil.get(key);
-        Long since = openSince.get(key);
-        long now = System.currentTimeMillis();
-        if (until != null && since != null && until > now) {
-            if (now - since >= (until - since) / 2 && halfNudged.add(key + since)) {
-                String why = openReason.get(key);
-                String name = key.startsWith("site:") ? key.substring(5) : Ui.label(this, pkg);
-                nudge.show(name, "Halfway. " + Rules.minutes(until - now) + " min left on " + name + ".",
-                        why == null ? "" : "You came to: " + why.toLowerCase(Locale.ROOT) + ". Done?",
-                        false, false);
-            }
-            return;
-        }
-        int minute = (int) (stayMs / 60_000);
-        if (minute == nudgedMinute) return;
-        boolean messaging = s.mode(pkg) == Config.PEOPLE;
-        if (!messaging && !browser) return;
-        nudgedMinute = minute;
-        if (!Nudge.due(messaging, minute)) return;
-        String name = Ui.label(this, pkg);
-        nudge.show(name, minute + " minutes in " + name + ".",
-                messaging ? "If it's a real conversation, carry on. A call might be quicker."
-                        : "Still on what you opened it for?", messaging, false);
-    }
-
-    /** The app actually on screen, read from the window itself. Null for shades, keyboards, dialogs. */
-    private String topPkg() {
-        try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null || root.getPackageName() == null) return fgPkg; // can't tell, trust the last event
-            String p = root.getPackageName().toString();
-            return Config.PASS_THROUGH.contains(p) ? null : p; // shade, keyboard, dialog: leave it alone
-        } catch (Throwable t) {
-            Diag.e(this, "read the app on screen", t);
-            return null;
-        }
-    }
-
-    /**
-     * Checks the app on screen against the rules, whatever events arrived or didn't. Catches a missed
-     * switch, a rule that started while you were inside an app, and an app left open after a restart.
-     */
-    private void reconcile(boolean periodic) {
-        if (!usable()) return;
-        String top = topPkg();
-        if (top == null || top.equals(getPackageName())) return;
-        if (!top.equals(fgPkg)) {
-            Diag.log(this, "Missed a switch, now on " + top);
-            // After a restart this is an app you were already in. Later on it is a real opening.
-            onForeground(top, "", periodic);
-            return;
-        }
-        if (top.equals(blockedPkg)) {
-            Diag.log(this, "Still on screen, judging again: " + top);
-            onForeground(top, "", false); // the rule may have ended or changed since
-            return;
-        }
-        if (Rules.emergencyActive(this)) return;
-        String rule = Rules.blockFor(this, top);
-        if (rule != null) {
-            blockedPkg = top;
-            showRule(rule);
-            return;
-        }
-        if (periodic) {
-            Config.Snapshot s = Config.get(this);
-            if (s.mode(top) == Config.PEOPLE && Rules.messagingLockLeft(this, top) > 0
-                    && !NotifWatcher.callActive(top) && !travelling()) {
-                onForeground(top, "", false);
-            }
-        }
-    }
-
-    private void enforceGray() {
-        Gray.apply(this, Rules.grayWanted(this));
-    }
-
-    private boolean travelling() {
-        return System.currentTimeMillis() < Rules.travelUntil(this);
+        safely("start", () -> {
+            Rules.init(this);
+            long lastAlive = Rules.st(this).getLong("aliveA11y", 0);
+            long now = System.currentTimeMillis();
+            Diag.log(this, "Gate service connected" + (lastAlive > 0 && now - lastAlive > 180_000
+                    ? ", last seen " + (now - lastAlive) / 60_000 + " min ago" : ""));
+            nudge = new Nudge(this, handler);
+            readerThread = new HandlerThread("gate-browser");
+            readerThread.start();
+            reader = new Handler(readerThread.getLooper());
+            IntentFilter f = new IntentFilter(NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED);
+            f.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_USER_PRESENT);
+            f.addAction(Intent.ACTION_TIME_CHANGED);
+            f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            registerReceiver(watcher, f, RECEIVER_NOT_EXPORTED);
+            IntentFilter p = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+            p.addAction(Intent.ACTION_PACKAGE_REMOVED);
+            p.addDataScheme("package");
+            registerReceiver(watcher, p, RECEIVER_NOT_EXPORTED);
+            RepairReceiver.arm(this);
+            Keeper.watch(this);
+            // An app that is already open is judged too, but it isn't a new opening.
+            handler.postDelayed(() -> safely("first look", () -> look(false)), 400);
+            restartTicks();
+        });
     }
 
     @Override
     public void onInterrupt() {
-        Diag.log(this, "Android interrupted the Gate service");
+        // Nothing to interrupt: Gate doesn't speak.
     }
 
     @Override
     public void onDestroy() {
-        Diag.log(this, "Gate service stopped");
-        if (nudge != null) nudge.remove();
-        try {
-            unregisterReceiver(modeWatcher);
-        } catch (Throwable ignored) {
-            // it was never registered
-        }
-        // Grey and quiet stay as they are: a stopped service must not lift them. The repair alarm
-        // puts the original settings back when their hours end, even if Gate stays off.
+        // The two modes stay as they are. The repair alarm ends them when their hours end.
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
+        safely("stop", () -> {
+            Diag.log(this, "Gate service stopped");
+            Stats.flush(this);
+            if (nudge != null) nudge.remove();
+            if (readerThread != null) readerThread.quitSafely();
+            unregisterReceiver(watcher);
+        });
         super.onDestroy();
     }
+
+    /** One failure must not take the whole service down. It goes to the log instead. */
+    private void safely(String what, Runnable r) {
+        try {
+            r.run();
+        } catch (Throwable t) {
+            Diag.e(this, what, t);
+        }
+    }
+
+    private void heard(String action) {
+        if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+            endStay();
+            screenOffAt = SystemClock.elapsedRealtime();
+            handler.removeCallbacks(tickTask);
+            Stats.flush(this);
+        } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+            restartTicks();
+        } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+            Stats.add(this, Stats.UNLOCKS, 1);
+            // Unlocking straight into an app is an opening too, unless the screen was off for a moment.
+            if (SystemClock.elapsedRealtime() - screenOffAt > 30_000 && fg != null) {
+                leave();
+                sinceHome = true;
+                fg = "";
+            }
+            lookSoon(300);
+        } else if (Intent.ACTION_PACKAGE_ADDED.equals(action) || Intent.ACTION_PACKAGE_REMOVED.equals(action)) {
+            Apps.forget();
+            Config.forget();
+        } else {
+            handler.postDelayed(() -> safely("put the modes back", () -> Modes.apply(this)), 400);
+            lookSoon(600);
+        }
+    }
+
+    private void restartTicks() {
+        lastTickAt = SystemClock.elapsedRealtime();
+        handler.removeCallbacks(tickTask);
+        handler.post(tickTask);
+    }
+
+    /** Every ten seconds while the screen is on. */
+    private void tick() {
+        handler.removeCallbacks(tickTask);
+        handler.postDelayed(tickTask, TICK_MS);
+        safely("tick", () -> {
+            if (ticks++ % 6 == 0) {
+                Rules.st(this).edit().putLong("aliveA11y", System.currentTimeMillis()).apply();
+                Stats.flush(this);
+                Keeper.repair(this);
+            }
+            if (ticks % 60 == 0) Apps.forget();
+            Modes.apply(this);
+            if (!usable()) {
+                endStay();
+                return;
+            }
+            countTime();
+            look(true);
+            checkBrowser(); // a still page sends no events
+            stopLeftovers();
+            midwayNudges();
+        });
+    }
+
+    /** Screen on and unlocked. Nothing is judged on the lock screen. */
+    private boolean usable() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        KeyguardManager km = getSystemService(KeyguardManager.class);
+        return pm.isInteractive() && !km.isKeyguardLocked();
+    }
+
+    // ---- What is on screen
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent ev) {
         if (ev == null || ev.getPackageName() == null) return;
-        String pkg = ev.getPackageName().toString();
-        int type = ev.getEventType();
+        safely("handle an event", () -> handle(ev, ev.getPackageName().toString()));
+    }
 
-        if (RECENTS_HOSTS.contains(pkg) && isRecents(ev)) {
+    private void handle(AccessibilityEvent ev, String pkg) {
+        boolean window = ev.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        boolean browser = pkg.equals(fg) && Apps.browser(this, pkg);
+        // Most events are an app redrawing itself. Those end here.
+        if (!window && pkg.equals(fg) && !browser && !KeepLink.pending()
+                && !Apps.isHome(this, pkg) && !GuardedPages.HOSTS.contains(pkg)) return;
+        if (window && getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+
+        if (Apps.isHome(this, pkg) && !pkg.equals(getPackageName()) && isRecents(ev)) {
             closeRecents();
             return;
         }
+        if (GuardedPages.HOSTS.contains(pkg)) guardSettings();
 
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && !Config.PASS_THROUGH.contains(pkg)
-                && isActivity(pkg, ev.getClassName())) {
-            onForeground(pkg, ev.getClassName().toString());
+        if (window && !Config.PASS_THROUGH.contains(pkg)) {
+            String cls = ev.getClassName() == null ? "" : ev.getClassName().toString();
+            if (isActivity(pkg, cls)) entered(pkg, cls, true);
+            else if (!pkg.equals(fg)) lookSoon(300); // a dialog or a part of an app Gate missed
+        } else if (!window && !pkg.equals(fg) && Config.get(this).mode(pkg) != Config.OFF
+                && !Config.PASS_THROUGH.contains(pkg)) {
+            lookSoon(500); // something moves in an app that shouldn't be there
         }
 
         if (KeepLink.pending() && KeepLink.PKG.equals(pkg)) watchKeep();
 
-        if (Browsers.isBrowser(pkg) && pkg.equals(fgPkg)) {
-            handler.removeCallbacks(browserRecheck);
-            if (SystemClock.uptimeMillis() - browserCheckedAt > 500) checkBrowserNow();
-            else handler.postDelayed(browserRecheck, 600);
-        }
+        if (browser) checkBrowserSoon(0);
     }
 
-    private final Runnable keepTask = this::watchKeep;
-
-    /** While a note is on its way to Keep: look for its Save button. Nothing else in Keep is read. */
-    void watchKeep() {
-        handler.removeCallbacks(keepTask);
-        AccessibilityNodeInfo root = null;
-        try {
-            root = getRootInActiveWindow();
-        } catch (Throwable t) {
-            Diag.e(this, "look at Keep", t);
-        }
-        if (!KeepLink.advance(this, root)) handler.postDelayed(keepTask, 500);
-    }
-
-    /** Apps that draw the recent-apps view on a Pixel and on stock Android. */
-    private static final Set<String> RECENTS_HOSTS = new HashSet<>(java.util.Arrays.asList(
-            "com.google.android.apps.nexuslauncher", "com.android.launcher3", "com.android.systemui"));
-    private long recentsCheckedAt;
-    private long recentsClosedAt;
-
-    /**
-     * The recent-apps view shows a live picture of every app, WhatsApp chats included, and lets you
-     * jump straight back in. Gate closes it as soon as it appears. App switching goes through Home.
-     */
-    private boolean isRecents(AccessibilityEvent ev) {
-        CharSequence cls = ev.getClassName();
-        if (cls != null && cls.toString().contains("RecentsActivity")) return true;
-        long t = SystemClock.uptimeMillis();
-        if (t - recentsCheckedAt < 250) return false;
-        recentsCheckedAt = t;
-        try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root == null || root.getPackageName() == null
-                    || !RECENTS_HOSTS.contains(root.getPackageName().toString())) return false;
-            String p = root.getPackageName().toString();
-            for (String id : new String[]{"clear_all", "action_screenshot", "overview_actions_view"}) {
-                if (!root.findAccessibilityNodeInfosByViewId(p + ":id/" + id).isEmpty()) return true;
-            }
-            return !root.findAccessibilityNodeInfosByText("Clear all").isEmpty();
-        } catch (Throwable e) {
-            return false;
-        }
-    }
-
-    private void closeRecents() {
-        if (Rules.emergencyActive(this)) return;
-        long t = SystemClock.uptimeMillis();
-        if (t - recentsClosedAt < 700) return;
-        recentsClosedAt = t;
-        performGlobalAction(GLOBAL_ACTION_HOME);
-        GateLog.add(this, GateLog.RECENTS, "Recent apps", null, 0);
-    }
-
-    private boolean isActivity(String pkg, CharSequence cls) {
-        if (cls == null) return false;
-        String key = pkg + "/" + cls;
-        Boolean b = activityCache.get(key);
-        if (b == null) {
+    private boolean isActivity(String pkg, String cls) {
+        if (cls.isEmpty() || cls.startsWith("android.")) return false;
+        return activityCache.computeIfAbsent(pkg + "/" + cls, k -> {
             try {
-                getPackageManager().getActivityInfo(new ComponentName(pkg, cls.toString()), 0);
-                b = true;
+                getPackageManager().getActivityInfo(new ComponentName(pkg, cls), 0);
+                return true;
             } catch (PackageManager.NameNotFoundException e) {
-                b = false;
-            } catch (Throwable t) {
-                b = false;
+                return false;
             }
-            activityCache.put(key, b);
-        }
-        return b;
+        });
     }
 
-    private void onForeground(String pkg, String cls) {
-        if (pkg.equals(fgPkg)) {
-            // The same app again. Normally nothing to do, unless Gate is supposed to be covering it.
-            if (pkg.equals(blockedPkg)) onForeground(pkg, cls, false);
+    private void lookSoon(long delay) {
+        if (SystemClock.uptimeMillis() - lookedAt < 250) delay = Math.max(delay, 500);
+        handler.removeCallbacks(lookTask);
+        handler.postDelayed(lookTask, delay);
+    }
+
+    /** The app on screen, read from the window itself. Null while a shade, keyboard or dialog is up. */
+    private String top() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return null;
+        String p = root.getPackageName().toString();
+        return Config.PASS_THROUGH.contains(p) ? null : p;
+    }
+
+    /** Looks at the screen and judges what is there, whatever events came or didn't. */
+    private void look(boolean isOpening) {
+        lookedAt = SystemClock.uptimeMillis();
+        if (!usable()) return;
+        String top = top();
+        if (top == null) return;
+        if (!top.equals(fg)) {
+            if (isOpening && fg != null && !fg.isEmpty()) Diag.log(this, "Saw " + top + " on screen without an event");
+            entered(top, "", isOpening && fg != null);
+        } else if (!top.equals(getPackageName())) {
+            enforce(judge(fg), 0, false);
+        }
+    }
+
+    /** An app came to the front, or another screen of the same app did. */
+    private void entered(String pkg, String cls, boolean isOpening) {
+        if (pkg.equals(fg)) {
+            boolean moved = !cls.isEmpty() && !cls.equals(fgCls);
+            if (!cls.isEmpty()) fgCls = cls;
+            if (blocked || moved && Config.get(this).mode(pkg) == Config.PEOPLE) enforce(judge(pkg), 0, false);
             return;
         }
-        onForeground(pkg, cls, true);
+        leave();
+        fg = pkg;
+        fgCls = cls;
+        blocked = false;
+        if (pkg.equals(getPackageName())) return; // Gate's own screen, the site behind it stays noted
+        blockedSite = null;
+        site = null;
+        webAppSince = 0;
+        checkBrowserSoon(150);
+        int openings = isOpening ? countOpening(pkg) : 0;
+        enforce(judge(pkg), openings, isOpening);
+    }
+
+    private void leave() {
+        endStay();
+        if (nudge != null) nudge.remove();
+        String was = fg;
+        if (was == null || was.isEmpty() || was.equals(getPackageName())) return;
+        long now = SystemClock.elapsedRealtime();
+        String feed = openFeed();
+        if (feed != null) maybePlaying.put(feed, was);
+        if (Config.get(this).mode(was) == Config.PEOPLE) {
+            if (!blocked) {
+                Rules.st(this).edit().putLong("read_" + was, System.currentTimeMillis()).apply();
+                leftAt.put(was, now);
+                sinceBasic = false;
+                sinceHome = false;
+            }
+        } else if (Apps.basic(this, was)) {
+            sinceBasic = true;
+        } else if (Apps.isHome(this, was)) {
+            sinceHome = true;
+        }
+    }
+
+    // ---- Judging
+
+    private Policy.Act judge(String pkg) {
+        Config.Snapshot s = Config.get(this);
+        Policy.In i = new Policy.In();
+        i.system = Apps.system(this, pkg);
+        if (i.system) return Policy.Act.ALLOW;
+        i.nightSafe = Apps.basic(this, pkg);
+        i.daySafe = i.nightSafe || Config.NEVER_GATE.contains(pkg);
+        i.mode = Config.NEVER_GATE.contains(pkg) ? Config.OFF : s.mode(pkg);
+        i.inCall = inCall(pkg);
+        i.emergency = Locks.on(this, Locks.EMERGENCY);
+        i.night = Rules.nightActive(this);
+        i.onBreak = Locks.on(this, Locks.BREAK);
+        i.morning = Rules.morningActive(this);
+        if (i.mode == Config.PEOPLE) {
+            i.focus = Locks.on(this, Locks.FOCUS);
+            i.travel = Locks.on(this, Locks.TRAVEL);
+            i.messagesShut = Locks.on(this, Locks.MESSAGES + pkg);
+            i.canSeeMessages = NotifWatcher.instance != null;
+            i.personWrote = NotifWatcher.personWrote(this, pkg) != null;
+        }
+        if (i.mode == Config.WAIT) {
+            i.feedShut = Rules.feedShut(this) != null;
+            i.openNow = openNow(pkg);
+        }
+        return Policy.decide(i);
+    }
+
+    private static boolean openNow(String key) {
+        Pass p = passes.get(key);
+        return p != null && p.open(SystemClock.elapsedRealtime());
+    }
+
+    /** Ringing or talking in this app. Three signs, because each app shows it differently. */
+    private boolean inCall(String pkg) {
+        if (NotifWatcher.callActive(pkg)) return true;
+        String c = pkg.equals(fg) ? fgCls.toLowerCase(Locale.ROOT) : "";
+        if (c.contains("voip") || c.contains("incall") || c.contains("callactivity")) return true;
+        if (!Config.get(this).messaging(pkg) && !Config.CALLS.contains(pkg)) return false;
+        int m = getSystemService(AudioManager.class).getMode();
+        return m == AudioManager.MODE_RINGTONE || m == AudioManager.MODE_IN_CALL
+                || m == AudioManager.MODE_IN_COMMUNICATION;
     }
 
     /**
-     * The one place where an app on screen is judged. entry = a real switch into the app, which
-     * counts toward the limits; false = a re-check after a restart or a missed event, which doesn't.
+     * Counts an opening toward the limits, and starts the break or shuts messages when it was one
+     * too many. Not counted: basics, calls, arriving from the gate, a message from your people, and
+     * coming back to a chat from something it led to.
      */
-    private void onForeground(String pkg, String cls, boolean entry) {
-        if (!pkg.equals(fgPkg)) {
-            if (fgPkg != null && !fgPkg.equals(blockedPkg) && Config.get(this).mode(fgPkg) == Config.PEOPLE) {
-                Rules.markMessagesSeen(this, fgPkg);
-            }
-            stayMs = 0;
-            nudgedMinute = 0;
-            lastTickAt = SystemClock.elapsedRealtime();
-            if (nudge != null) nudge.remove();
-        }
-        fgPkg = pkg;
-        lastFgPkg = pkg;
-        lastFgAt = System.currentTimeMillis();
-        boolean mine = pkg.equals(getPackageName());
-        if (mine) return; // Gate's own screen came up: the block is showing
-        blockedPkg = null;
-        if (Rules.emergencyActive(this)) {
-            Diag.log(this, "Allowed " + pkg + ": emergency exit");
-            return;
-        }
-
-        // Calls always ring through, in every mode, at every hour.
-        if (Config.MESSAGING.contains(pkg)) {
-            String lc = cls.toLowerCase(Locale.ROOT);
-            if (lc.contains("voip") || lc.contains("call") || NotifWatcher.callActive(pkg)) return;
-        }
-
+    private int countOpening(String pkg) {
         Config.Snapshot s = Config.get(this);
-        int mode0 = s.mode(pkg);
-        boolean restricted = (mode0 == Config.WAIT || mode0 == Config.PEOPLE)
-                && !Config.NEVER_GATE.contains(pkg) && !Rules.daySafe(this, pkg);
-        // Coming in right after passing the gate is the same opening, not a second one.
-        Long pass = passOnce.remove(pkg);
-        boolean passing = pass != null && pass > System.currentTimeMillis();
-        int hops = entry && restricted && !passing ? countLaunch(pkg, Ui.label(this, pkg)) : 0;
-        String rule = Rules.blockFor(this, pkg);
-        if (rule != null) {
-            Diag.log(this, "Blocked " + pkg + ": " + rule);
-            blockedPkg = pkg;
-            showRule(rule);
-            return;
-        }
-        if (Config.NEVER_GATE.contains(pkg)) return;
-
-        int mode = s.mode(pkg);
-        if (mode == Config.OFF || mode == Config.ALWAYS) return;
-        // The 30-minute pause never opens messaging apps. Only the emergency exit does.
-        if (s.paused() && mode != Config.PEOPLE) return;
-
-        long now = System.currentTimeMillis();
-        Long until = openUntil.get(pkg);
-        if (until != null && until > now && (mode != Config.WAIT || Rules.sinkShut(this) == null)) {
-            scheduleExpiry(pkg, until);
-            return;
+        int mode = Config.NEVER_GATE.contains(pkg) ? Config.OFF : s.mode(pkg);
+        if (mode != Config.WAIT && mode != Config.PEOPLE) return 0;
+        if (Apps.basic(this, pkg) || Locks.on(this, Locks.EMERGENCY)) return 0;
+        long now = SystemClock.elapsedRealtime();
+        if (pkg.equals(arrivingPkg) && now - arrivingAt < 10_000) {
+            arrivingPkg = null;
+            return 0;
         }
         if (mode == Config.PEOPLE) {
-            if (travelling()) return;
-            if (NotifWatcher.callActive(pkg)) return; // calls always get through
-            long focus = Rules.focusLeft(this);
-            if (focus > 0 && NotifWatcher.instance != null) {
-                NotifWatcher.Decision d = NotifWatcher.evaluate(this, pkg);
-                if (!d.allow) {
-                    Diag.log(this, "Blocked " + pkg + ": study focus, nobody on the list wrote");
-                    showGate(GateActivity.KIND_LOCKED, pkg, null, null,
-                            "Study focus, " + Rules.minutes(focus) + " min left.",
-                            d.detail + " It opens if someone on your list writes. Calls ring through.");
-                    return;
-                }
+            if (inCall(pkg) || Locks.on(this, Locks.TRAVEL)) return 0;
+            Long left = leftAt.get(pkg);
+            // Back from a link, a photo, the map or the calendar: the same visit. A few times, at most.
+            if (left != null && now - left < SAME_VISIT_MS && (sinceBasic || !sinceHome)
+                    && Rules.count(this, "back_" + pkg, Rules.MSG_WINDOW_MS, 99) <= 4) return 0;
+            if (NotifWatcher.personWrote(this, pkg) != null) {
+                Stats.add(this, Stats.MESSAGES, 1);
+                return 0;
             }
-            long left = Rules.messagingLockLeft(this, pkg);
-            if (left <= 0 && (!entry || Rules.countMessagingOpen(this, pkg))) {
-                Diag.log(this, "Allowed " + pkg + ": within 3 opens in 10 min");
-                int used = Rules.messagingOpens(this, pkg);
-                if (entry && s.nudgeOn && used >= Rules.MSG_OPENS) {
-                    nudge.show(Ui.label(this, pkg), "Third time in 10 minutes.",
-                            "Opening " + Ui.label(this, pkg) + " again shuts it for 20 minutes. "
-                                    + "If you want to talk to someone, call them.", true, true);
-                } else {
-                    hopNudge(hops, Ui.label(this, pkg));
-                }
-                return;
-            }
-            if (left <= 0) left = Rules.MSG_LOCK_MS;
-            String at = java.time.LocalTime.now().plusSeconds(left / 1000).withSecond(0).withNano(0).toString();
-            if (entry) GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, 20);
-            Diag.log(this, "Blocked " + pkg + ": messages shut for " + (left / 60_000 + 1) + " min");
-            showGate(GateActivity.KIND_LOCKED, pkg, null, null,
-                    Ui.label(this, pkg) + " is shut until " + at,
-                    "That was more than 3 opens in 10 minutes. Feeds and videos are shut too until then. "
-                            + "Calls still ring through.");
-        } else {
-            String shut = Rules.sinkShut(this);
-            if (shut != null) {
-                if (entry) GateLog.add(this, GateLog.ESCAPE, Ui.label(this, pkg), null, 0);
-                Diag.log(this, "Blocked " + pkg + ": feeds shut");
-                showGate(GateActivity.KIND_LOCKED, pkg, null, null, Ui.label(this, pkg) + " is shut.", shut);
-                return;
-            }
-            Diag.log(this, "Gate screen for " + pkg + ": wait and give a reason");
-            showGate(GateActivity.KIND_WAIT, pkg, null, null, null, null);
         }
-    }
-
-    /**
-     * One opening of something restricted, an app or a site in the browser. The 5th within 3 minutes
-     * starts the break. Returns the count, or 0 when the rule is off.
-     */
-    private int countLaunch(String pkg, String label) {
-        Config.Snapshot s = Config.get(this);
-        if (!s.loopOn || s.paused()) return 0;
-        int n = Rules.recordLaunch(this);
-        Diag.log(this, "Launch " + n + "/" + Rules.LOOP_LAUNCHES + " in 3 min: " + label);
-        if (n >= Rules.LOOP_LAUNCHES) {
-            Rules.startCooldown(this, "Five restricted apps or sites opened within 3 minutes.");
-            GateLog.add(this, GateLog.LOOP, label, null, Rules.COOLDOWN_MIN);
-            Diag.log(this, "Cooldown started (" + Rules.COOLDOWN_MIN + " min)");
+        int n = countRapid(Ui.label(this, pkg));
+        if (mode == Config.PEOPLE && judge(pkg) == Policy.Act.ALLOW) {
+            Stats.add(this, Stats.MESSAGES, 1);
+            int opens = Rules.count(this, pkg, Rules.MSG_WINDOW_MS, Rules.MSG_OPENS + 1);
+            if (opens > Rules.MSG_OPENS) {
+                Rules.shutMessages(this, pkg);
+                GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, Rules.MSG_LOCK_MIN);
+            } else if (opens == Rules.MSG_OPENS) {
+                return -1; // the last one before it shuts
+            }
         }
         return n;
     }
 
-    private void hopNudge(int hops, String label) {
-        if (hops == Rules.LOOP_LAUNCHES - 1 && Config.get(this).nudgeOn) {
+    /** One opening of something restricted. The fifth within three minutes starts the break. */
+    private int countRapid(String label) {
+        if (!Config.get(this).loopOn || Locks.on(this, Locks.EMERGENCY)) return 0;
+        int n = Rules.count(this, "rapid", Rules.LOOP_WINDOW_MS, Rules.LOOP_LAUNCHES);
+        Diag.log(this, "Opening " + n + " of " + Rules.LOOP_LAUNCHES + " in 3 min: " + label);
+        if (n >= Rules.LOOP_LAUNCHES) {
+            Rules.startBreak(this, "Five openings of feeds or messages within three minutes.");
+            GateLog.add(this, GateLog.LOOP, label, null, Rules.BREAK_MIN);
+        }
+        return n;
+    }
+
+    // ---- Acting on it
+
+    /** openings: how many so far, -1 for the last messaging one, 0 when this wasn't a new opening. */
+    private void enforce(Policy.Act act, int openings, boolean isOpening) {
+        String pkg = fg;
+        if (act == Policy.Act.ALLOW) {
+            blocked = false;
+            schedulePassEnd(pkg);
+            if (isOpening) openingNudge(pkg, openings);
+            return;
+        }
+        if (!blocked || isOpening) Diag.log(this, "Stopped " + pkg + ": " + act);
+        blocked = true;
+        Config.Snapshot s = Config.get(this);
+        if (s.mode(pkg) == Config.WAIT) Media.pause(this, pkg);
+        String label = Ui.label(this, pkg);
+        switch (act) {
+            case NIGHT:
+                show(new Intent(this, NightActivity.class), "night");
+                return;
+            case BREAK:
+                show(new Intent(this, CooldownActivity.class), "break");
+                return;
+            case MORNING:
+                show(new Intent(this, MorningActivity.class), "morning");
+                return;
+            case MESSAGES_FOCUS:
+                showGate(GateActivity.SHUT, pkg, null, "Study focus, "
+                                + Rules.minutes(Locks.left(this, Locks.FOCUS)) + " min left.",
+                        label + " opens if someone on your list writes. Calls ring through.");
+                break;
+            case MESSAGES_SHUT:
+                long left = Locks.left(this, Locks.MESSAGES + pkg);
+                showGate(GateActivity.SHUT, pkg, null, label + " is shut until "
+                                + Clock.local().plusSeconds(left / 1000 + 59).format(DateTimeFormatter.ofPattern("HH:mm")) + ".",
+                        "That was more than " + Rules.MSG_OPENS + " openings in 10 minutes. It still opens if "
+                                + "someone on your list writes, and calls ring through.");
+                break;
+            case FEED_SHUT:
+                if (isOpening) GateLog.add(this, GateLog.ESCAPE, label, null, 0);
+                showGate(GateActivity.SHUT, pkg, null, label + " is shut.", Rules.feedShut(this));
+                break;
+            default:
+                showGate(justEnded(pkg) ? GateActivity.TIME_UP : GateActivity.ASK, pkg, null, null, null);
+        }
+        Locks.extend(this, Locks.STOPPED, Rules.STOPPED_MIN * 60_000L);
+    }
+
+    /** Its pass ran out while you were in it, so the screen says so instead of asking again. */
+    private static boolean justEnded(String key) {
+        Pass p = passes.get(key);
+        long over = p == null ? Long.MAX_VALUE : SystemClock.elapsedRealtime() - p.end;
+        return over >= 0 && over < 30_000;
+    }
+
+    private void schedulePassEnd(String key) {
+        Pass p = passes.get(key);
+        if (p == null) return;
+        handler.removeCallbacks(expiryTask);
+        long in = p.end - SystemClock.elapsedRealtime();
+        if (in >= 0) handler.postDelayed(expiryTask, in + 200);
+    }
+
+    private void showGate(String kind, String pkg, String site, String headline, String detail) {
+        show(new Intent(this, GateActivity.class)
+                .putExtra(GateActivity.EXTRA_KIND, kind)
+                .putExtra(GateActivity.EXTRA_PKG, pkg)
+                .putExtra(GateActivity.EXTRA_SITE, site)
+                .putExtra(GateActivity.EXTRA_HEADLINE, headline)
+                .putExtra(GateActivity.EXTRA_DETAIL, detail), kind + " " + (site != null ? site : pkg));
+    }
+
+    /**
+     * Brings up a Gate screen and checks a moment later that it is there. If the app is still on
+     * top, Gate tries twice more and then goes Home. Android lets a bound accessibility service
+     * start screens from the background, but a start can still get lost.
+     */
+    private void show(Intent i, String key) {
+        long now = SystemClock.uptimeMillis();
+        boolean same = key.equals(screenKey);
+        if (same && now - screenAt < 600) return;
+        if (!same || now - screenAt > 8000) screenTries = 0;
+        screenKey = key;
+        screenAt = now;
+        // "No user action" keeps a video from jumping into picture-in-picture as Gate covers it.
+        screen = i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+        startScreen();
+    }
+
+    private void startScreen() {
+        try {
+            startActivity(screen);
+        } catch (Throwable t) {
+            Diag.e(this, "show " + screenKey, t);
+        }
+        handler.removeCallbacks(verifyTask);
+        handler.postDelayed(verifyTask, 1200);
+    }
+
+    private void verify() {
+        if (!blocked && blockedSite == null || fg == null || screen == null || !fg.equals(top())) return;
+        screenTries++;
+        if (screenTries <= 2) {
+            Diag.log(this, "The Gate screen isn't there yet, try " + (screenTries + 1));
+            startScreen();
+        } else {
+            Diag.log(this, "The Gate screen didn't come up, going Home instead");
+            screenTries = 0;
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        }
+    }
+
+    // ---- The browser
+
+    private void checkBrowserSoon(long delay) {
+        handler.removeCallbacks(browserTask);
+        long since = SystemClock.uptimeMillis() - browserCheckedAt;
+        handler.postDelayed(browserTask, Math.max(delay, 500 - since));
+    }
+
+    /** Asks for a look at the toolbar. The answer arrives in {@link #read}. */
+    private void checkBrowser() {
+        String pkg = fg;
+        if (blocked || blockedSite != null || browserBusy || reader == null || !Apps.browser(this, pkg)) return;
+        browserCheckedAt = SystemClock.uptimeMillis();
+        browserBusy = true;
+        int h = getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds().height();
+        float density = getResources().getDisplayMetrics().density;
+        reader.post(() -> {
+            Toolbar.Reading r = null;
+            try {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null && root.getPackageName() != null && pkg.contentEquals(root.getPackageName())) {
+                    r = toolbar.read(root, pkg, h, density);
+                }
+            } catch (Throwable t) {
+                Diag.e(this, "read the browser's toolbar", t);
+            }
+            final Toolbar.Reading done = r;
+            handler.post(() -> {
+                browserBusy = false;
+                if (done != null) safely("judge a page", () -> read(done));
+            });
+        });
+    }
+
+    private void read(Toolbar.Reading r) {
+        if (!r.pkg.equals(fg) || blocked || blockedSite != null) return;
+        if (checkPace(r)) return;
+        if (r.address != null) {
+            lastAddress = r.address;
+            site = Config.get(this).matchSite(lastAddress);
+            webAppSince = 0;
+        } else if (r.noPage()) {
+            lastAddress = "";
+            site = null;
+            webAppSince = 0;
+        } else if (site == null) {
+            noAddress();
+        } // else a video in full screen, or the toolbar scrolled away: still the same page
+        if (site == null) {
+            leavingKey = null;
+            return;
+        }
+
+        String key = "site:" + site;
+        String shut = Rules.feedShut(this);
+        if (shut == null && openNow(key)) schedulePassEnd(key);
+        else stopSite(r.pkg, site, key, shut);
+    }
+
+    /**
+     * A site added to the home screen from Firefox runs without a toolbar, so there is no telling
+     * which one it is. Gate treats it like a feed once that lasts.
+     */
+    private void noAddress() {
+        if (!fgCls.endsWith("ExternalAppBrowserActivity")) return;
+        long now = SystemClock.uptimeMillis();
+        if (webAppSince == 0) {
+            webAppSince = now;
+            checkBrowserSoon(4500);
+        } else if (now - webAppSince > 4000) {
+            site = "A web app";
+            lastAddress = "";
+        }
+    }
+
+    private void stopSite(String pkg, String site, String key, String shut) {
+        long now = SystemClock.uptimeMillis();
+        Media.pause(this, pkg);
+        if (key.equals(leavingKey) && now - leavingAt < 10_000) {
+            // You turned back at the gate. First try the page before this one, then a new tab.
+            if (backTries++ == 0) {
+                performGlobalAction(GLOBAL_ACTION_BACK);
+                checkBrowserSoon(1200);
+            } else {
+                leavingKey = null;
+                newTab(pkg);
+            }
+            return;
+        }
+        backTries = 0;
+        boolean ended = justEnded(key);
+        if (!ended) countRapid(site);
+        if (Locks.on(this, Locks.BREAK)) {
+            enforce(judge(pkg), 0, false);
+            return;
+        }
+        Diag.log(this, "Stopped " + site + (shut != null ? ": shut" : ended ? ": time is up" : ": asking"));
+        if (shut != null) GateLog.add(this, GateLog.ESCAPE, site, null, 0);
+        blockedSite = site;
+        if (shut != null) showGate(GateActivity.SHUT, pkg, site, site + " is shut.", shut);
+        else showGate(ended ? GateActivity.TIME_UP : GateActivity.ASK, pkg, site, null, null);
+        Locks.extend(this, Locks.STOPPED, Rules.STOPPED_MIN * 60_000L);
+    }
+
+    private void newTab(String pkg) {
+        Diag.log(this, "Opened a new tab to get off the page");
+        site = null;
+        Intent i = Browsers.mozilla(pkg)
+                ? new Intent("org.mozilla.fenix.OPEN_TAB").setClassName(pkg, "org.mozilla.fenix.IntentReceiverActivity")
+                : null;
+        if (i == null || !Ui.start(this, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+        }
+    }
+
+    /** A video left running in a corner stops when its time is up. */
+    private void stopLeftovers() {
+        maybePlaying.entrySet().removeIf(e -> {
+            if (openNow(e.getKey()) && Rules.feedShut(this) == null) return false;
+            if (!e.getValue().equals(fg)) Media.pause(this, e.getValue());
+            return true;
+        });
+    }
+
+    /** New tabs and sites per minute. Returns true if that just started a break. */
+    private boolean checkPace(Toolbar.Reading r) {
+        String pkg = r.pkg;
+        if ("overview".equals(r.tabKind)) return false;
+        if (r.tabs >= 0 && !r.tabKind.equals(tabKind)) {
+            tabKind = r.tabKind;
+            pace.otherTabs();
+        }
+        String host = r.address == null ? null : Config.cleanSite(r.address);
+        int n = pace.see(host, r.tabs, SystemClock.elapsedRealtime());
+        Config.Snapshot s = Config.get(this);
+        if (n == 0 || !s.tabsOn || Locks.on(this, Locks.EMERGENCY)) return false;
+        if (n >= TabPace.LIMIT) {
+            pace.clear();
+            Rules.startBreak(this, "Ten new tabs or sites within a minute. That's scanning, not reading.");
+            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), n + " pages in a minute", Rules.BREAK_MIN);
+            enforce(judge(pkg), 0, false);
+            return true;
+        }
+        if (n >= TabPace.WARN && s.nudgeOn) {
+            nudge.show(Ui.label(this, pkg), n + " pages in a minute.",
+                    "At " + TabPace.LIMIT + " the phone takes a 3 minute break. Pick one and read it.", false, false);
+        }
+        return false;
+    }
+
+    // ---- Time and popups
+
+    /** The feed you're in with a valid pass, or null. */
+    private String openFeed() {
+        if (fg == null || blocked) return null;
+        Config.Snapshot s = Config.get(this);
+        if (s.mode(fg) == Config.WAIT) return openNow(fg) ? fg : null;
+        if (!Apps.browser(this, fg)) return null;
+        return site != null && openNow("site:" + site) ? "site:" + site : null;
+    }
+
+    private void countTime() {
+        long now = SystemClock.elapsedRealtime();
+        long d = Math.min(TICK_MS + 5000, Math.max(0, now - lastTickAt));
+        lastTickAt = now;
+        stayMs += d;
+        if (blocked || fg == null) return;
+        if (openFeed() != null) Stats.add(this, Stats.FEEDS, d);
+        if (blockedSite == null && Apps.browser(this, fg) && !lastAddress.isEmpty()) {
+            Stats.addSite(this, Config.cleanSite(lastAddress), d);
+        }
+    }
+
+    private void endStay() {
+        if (usableTime()) countTime();
+        stayMs = 0;
+        nudgedMinute = 0;
+        lastTickAt = SystemClock.elapsedRealtime();
+    }
+
+    /** Only while ticks are running. Otherwise the time since the last tick was screen-off time. */
+    private boolean usableTime() {
+        return handler.hasCallbacks(tickTask) && getSystemService(PowerManager.class).isInteractive();
+    }
+
+    private void openingNudge(String pkg, int openings) {
+        if (!Config.get(this).nudgeOn) return;
+        String label = Ui.label(this, pkg);
+        if (openings == -1) {
+            nudge.show(label, "Third time in 10 minutes.", "Opening " + label + " again shuts it for "
+                    + Rules.MSG_LOCK_MIN + " minutes. If you want to talk to someone, call them.", true, true);
+        } else if (openings == Rules.LOOP_LAUNCHES - 1) {
             nudge.show(label, "Four openings in 3 minutes.",
                     "One more starts a 3 minute break. What did you pick up the phone for?", false, true);
         }
     }
 
-    /** Pages opened per minute in the browser. Returns true if that just started a break. */
-    private boolean checkPace(String pkg, String addr, AccessibilityNodeInfo root) {
+    /** Halfway through a feed, and during long stays in messages, the browser and Claude. */
+    private void midwayNudges() {
         Config.Snapshot s = Config.get(this);
-        int n = tabs.see(addr == null ? null : Config.cleanSite(addr), Browsers.findTabs(root, pkg),
-                SystemClock.elapsedRealtime());
-        if (n == 0 || !s.tabsOn) return false;
-        if (n >= TabPace.LIMIT) {
-            tabs.clear();
-            Rules.startCooldown(this, "Ten new tabs or sites within a minute. That's scanning, not reading.");
-            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), n + " pages in a minute", Rules.COOLDOWN_MIN);
-            Diag.log(this, "Browser pace " + n + "/min: break started");
-            onForeground(pkg, "", false);
-            return true;
+        if (!s.nudgeOn || fg == null || blocked || fg.equals(getPackageName())) return;
+        String feed = openFeed();
+        String label = Ui.label(this, fg);
+        if (feed != null) {
+            Pass p = passes.get(feed);
+            long now = SystemClock.elapsedRealtime();
+            if (p == null || now - p.start < (p.end - p.start) / 2 || !halfNudged.add(feed + p.start)) return;
+            String name = feed.startsWith("site:") ? feed.substring(5) : label;
+            nudge.show(name, "Halfway. " + Rules.minutes(p.end - now) + " min left on " + name + ".",
+                    p.reason == null ? "" : "You came to: " + p.reason.toLowerCase(Locale.ROOT) + ". Done?", false, false);
+            return;
         }
-        Diag.log(this, "Browser pace " + n + "/" + TabPace.LIMIT + " in a minute");
-        if (n >= TabPace.WARN && s.nudgeOn) {
-            nudge.show(Ui.label(this, pkg), n + " pages in a minute.",
-                    "At 10 the phone takes a 3 minute break. Pick one of them and read it.", false, false);
+        int minute = (int) (stayMs / 60_000);
+        if (minute == nudgedMinute) return;
+        nudgedMinute = minute;
+        boolean messaging = s.mode(fg) == Config.PEOPLE;
+        boolean slow = Apps.browser(this, fg) || fg.equals("com.anthropic.claude");
+        if (!messaging && !slow || !Nudge.due(messaging, minute)) return;
+        nudge.show(label, minute + " minutes in " + label + ".",
+                messaging ? "If it's a real conversation, carry on. A call might be quicker."
+                        : "Still on what you opened it for?", messaging, false);
+    }
+
+    // ---- Recents, Gate's pages in Settings, Keep
+
+    /**
+     * The recent-apps view shows a live picture of every app, chats included, and jumps straight
+     * back into them. Gate closes it as soon as it appears.
+     */
+    private boolean isRecents(AccessibilityEvent ev) {
+        CharSequence cls = ev.getClassName();
+        if (cls != null && cls.toString().contains("RecentsActivity")) return true;
+        long now = SystemClock.uptimeMillis();
+        if (now - recentsCheckedAt < 250) return false;
+        recentsCheckedAt = now;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null) return false;
+        String p = root.getPackageName().toString();
+        if (!Apps.isHome(this, p) || p.equals(getPackageName())) return false;
+        for (String id : new String[]{"clear_all", "action_screenshot"}) {
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(p + ":id/" + id)) {
+                if (n.isVisibleToUser()) return true;
+            }
         }
         return false;
     }
 
-    private void checkBrowserNow() {
-        browserCheckedAt = SystemClock.uptimeMillis();
-        String pkg = fgPkg;
-        if (!Browsers.isBrowser(pkg) || pkg.equals(blockedPkg)) return;
-        if (SystemClock.uptimeMillis() < siteCooldownUntil) return;
-        Config.Snapshot s = Config.get(this);
-        if (s.paused() || Rules.emergencyActive(this)) return;
-
-        AccessibilityNodeInfo root = browserRoot(pkg);
-        if (root == null) return;
-        String addr = Browsers.findAddress(root, pkg);
-        if (checkPace(pkg, addr, root)) return;
-        if (addr == null) return;
-        lastAddress = addr;
-        String site = s.matchSite(addr);
-        if (site == null) return;
-
-        String key = "site:" + site;
-        Long until = openUntil.get(key);
-        if (until != null && until > System.currentTimeMillis() && Rules.sinkShut(this) == null) {
-            scheduleExpiry(key, until);
-            return;
-        }
-        siteCooldownUntil = SystemClock.uptimeMillis() + 2500;
-        performGlobalAction(GLOBAL_ACTION_BACK);
-        if (countLaunch(pkg, site) >= Rules.LOOP_LAUNCHES) {
-            onForeground(pkg, "", false); // the break covers the browser too
-            return;
-        }
-        String shut = Rules.sinkShut(this);
-        if (shut != null) {
-            GateLog.add(this, GateLog.ESCAPE, site, null, 0);
-            showGate(GateActivity.KIND_LOCKED, pkg, site, addr, site + " is shut.", shut);
-            return;
-        }
-        showGate(GateActivity.KIND_WAIT, pkg, site, addr, null, null);
-    }
-
-    private String currentAddress(String pkg) {
-        AccessibilityNodeInfo root = browserRoot(pkg);
-        return root == null ? null : Browsers.findAddress(root, pkg);
-    }
-
-    private AccessibilityNodeInfo browserRoot(String pkg) {
-        AccessibilityNodeInfo root;
-        try {
-            root = getRootInActiveWindow();
-        } catch (Throwable t) {
-            Diag.e(this, "read the browser window", t);
-            return null;
-        }
-        if (root == null || root.getPackageName() == null) return null;
-        if (!pkg.equals(root.getPackageName().toString())) return null;
-        return root;
-    }
-
-    void scheduleExpiry(String key, long until) {
-        Runnable old = expiryTasks.remove(key);
-        if (old != null) handler.removeCallbacks(old);
-        Runnable r = () -> {
-            expiryTasks.remove(key);
-            onExpired(key);
-        };
-        expiryTasks.put(key, r);
-        handler.postDelayed(r, Math.max(0, until - System.currentTimeMillis()) + 300);
-    }
-
-    private void onExpired(String key) {
-        Long until = openUntil.get(key);
-        if (until != null && until > System.currentTimeMillis()) return; // extended in the meantime
-        openUntil.remove(key);
-        String pkg = fgPkg;
-        if (pkg == null) return;
-
-        if (key.startsWith("site:")) {
-            String site = key.substring(5);
-            if (!Browsers.isBrowser(pkg)) return;
-            String addr = currentAddress(pkg);
-            if (addr == null || !site.equals(Config.get(this).matchSite(addr))) return;
-            siteCooldownUntil = SystemClock.uptimeMillis() + 2500;
-            performGlobalAction(GLOBAL_ACTION_BACK);
-            showGate(GateActivity.KIND_TIMEUP, pkg, site, addr, null, null);
-        } else if (key.equals(pkg)) {
-            showGate(GateActivity.KIND_TIMEUP, pkg, null, null, null, null);
-        }
-    }
-
-    void showRule(String rule) {
-        Class<?> target = Rules.NIGHT.equals(rule) ? NightActivity.class
-                : Rules.MORNING.equals(rule) ? MorningActivity.class : CooldownActivity.class;
-        Intent i = new Intent(this, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        launch(i, "rule:" + rule);
-    }
-
-    /**
-     * Shows a Gate screen and then checks that it really came up. Duplicates within half a second
-     * are dropped. If the blocked app is still on top 1.5 s later, Gate tries twice more, then sends
-     * you Home. An accessibility service may start activities from the background (Android exempts
-     * apps the system has bound as an accessibility service), but the launch can still fail or be
-     * covered, so it is checked every time.
-     */
-    private void launch(Intent i, String key) {
+    private void closeRecents() {
+        if (Locks.on(this, Locks.EMERGENCY)) return;
         long now = SystemClock.uptimeMillis();
-        boolean same = key.equals(lastGateKey);
-        if (same && now - lastGateAt < 500) return;
-        if (!same || now - lastGateAt > 8000) screenTries = 0; // keep counting failed tries otherwise
-        lastGateKey = key;
-        lastGateAt = now;
-        lastScreen = i;
-        start(i, key);
-    }
-
-    private void start(Intent i, String key) {
-        try {
-            startActivity(i);
-            Diag.log(this, "Gate screen requested: " + key);
-        } catch (Throwable t) {
-            Diag.e(this, "show Gate screen " + key, t);
-        }
-        handler.removeCallbacks(verifyTask);
-        handler.postDelayed(verifyTask, 1500);
-    }
-
-    private void verifyBlocked() {
-        String p = blockedPkg;
-        if (p == null || lastScreen == null) return;
-        String top = topPkg();
-        if (top == null || !top.equals(p)) {
-            if (getPackageName().equals(top)) Diag.log(this, "Gate screen is showing over " + p);
-            return;
-        }
-        screenTries++;
-        Diag.log(this, "Gate screen did not appear over " + p + " (try " + screenTries + ")");
-        if (screenTries <= 2) {
-            start(lastScreen, "retry");
-            return;
-        }
-        Diag.log(this, "Fail-safe: sent Home from " + p);
+        if (now - recentsClosedAt < 700) return;
+        recentsClosedAt = now;
         performGlobalAction(GLOBAL_ACTION_HOME);
-        screenTries = 0;
     }
 
-    private void showGate(String kind, String pkg, String site, String address,
-                          String headline, String detail) {
-        String key = site != null ? "site:" + site : pkg;
-        if (site == null) blockedPkg = pkg;
-        Intent i = new Intent(this, GateActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                        | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-                        | Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                .putExtra(GateActivity.EXTRA_KIND, kind)
-                .putExtra(GateActivity.EXTRA_PKG, pkg)
-                .putExtra(GateActivity.EXTRA_SITE, site)
-                .putExtra(GateActivity.EXTRA_ADDRESS, address)
-                .putExtra(GateActivity.EXTRA_HEADLINE, headline)
-                .putExtra(GateActivity.EXTRA_DETAIL, detail);
-        launch(i, key);
+    /** While Gate's settings are closed, its switches in Android's Settings are too. */
+    private void guardSettings() {
+        long now = SystemClock.uptimeMillis();
+        if (now - guardCheckedAt < 300) return;
+        guardCheckedAt = now;
+        // Something Gate needs is missing: then these are the pages where you switch it on.
+        if (!Rules.settingsClosed(this) || !Setup.missing(this).isEmpty()) return;
+        if (!GuardedPages.showing(getRootInActiveWindow())) return;
+        Diag.log(this, "Closed Gate's page in Settings");
+        performGlobalAction(GLOBAL_ACTION_BACK);
+        Toast.makeText(this, "Gate's switches are closed right now. Ask for them in Gate's settings.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    /** While a note is on its way to Keep: look for its Save button. Nothing else in Keep is read. */
+    void watchKeep() {
+        handler.removeCallbacks(keepTask);
+        safely("save in Keep", () -> {
+            if (!KeepLink.advance(this, getRootInActiveWindow())) handler.postDelayed(keepTask, 400);
+        });
     }
 }

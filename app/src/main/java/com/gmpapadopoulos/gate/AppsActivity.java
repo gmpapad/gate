@@ -37,8 +37,9 @@ public class AppsActivity extends Activity {
         head.setPadding(Ui.dp(this, 24), Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 8));
         head.addView(Ui.text(this, "Apps behind the gate", 24, true, false));
         head.addView(Ui.text(this,
-                "Tap an app to choose how it opens. \"3 opens in 10 minutes\" is for messaging apps. "
-                        + "\"Always open\" is for things you may need at night, like your bank or train app.",
+                "Tap an app to choose how it opens. "
+                        + "\"Always open\" is for things you may need at any hour, like your bank or train app. "
+                        + "Newly installed games, video and social apps start behind the gate.",
                 14, false, true));
         root.addView(head);
 
@@ -78,6 +79,23 @@ public class AppsActivity extends Activity {
         load();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (Rules.settingsClosed(this)) finish();
+    }
+
+    /** Installed apps that count as feeds, known ones and your own choices. */
+    static List<String> gated(android.content.Context c) {
+        List<String> l = new ArrayList<>();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo ri : c.getPackageManager().queryIntentActivities(launcher, 0)) {
+            String p = ri.activityInfo.packageName;
+            if (Config.get(c).mode(p) == Config.WAIT && !Config.NEVER_GATE.contains(p) && !l.contains(p)) l.add(p);
+        }
+        return l;
+    }
+
     private TextView loading;
 
     /** Reads installed apps in the background; the list fills in when it's ready. */
@@ -93,7 +111,7 @@ public class AppsActivity extends Activity {
                 Set<String> seen = new HashSet<>();
                 for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
                     String p = ri.activityInfo.packageName;
-                    if (p.equals(me) || Config.NEVER_GATE.contains(p) || !seen.add(p)) continue;
+                    if (p.equals(me) || Config.NEVER_GATE.contains(p) || Apps.isHome(app, p) || !seen.add(p)) continue;
                     found.add(new String[]{p, ri.loadLabel(pm).toString()});
                 }
                 Config.Snapshot s = Config.get(app);
@@ -121,8 +139,8 @@ public class AppsActivity extends Activity {
     }
 
     private String modeText(int mode) {
-        if (mode == Config.PEOPLE) return "3 opens in 10 minutes";
-        if (mode == Config.WAIT) return "Wait " + Config.get(this).waitSec + " seconds and say why";
+        if (mode == Config.PEOPLE) return "Messages: 3 openings in 10 minutes";
+        if (mode == Config.WAIT) return "Feed: say why, wait " + Config.get(this).waitSec + " seconds, counts toward the daily minutes";
         if (mode == Config.ALWAYS) return "Always open, even at night";
         return "Opens normally";
     }
@@ -134,6 +152,10 @@ public class AppsActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(app[1])
                 .setSingleChoiceItems(items, current, (d, which) -> {
+                    if (Rules.settingsClosed(this)) { // they closed while this list was open
+                        finish();
+                        return;
+                    }
                     Config.setMode(this, app[0], which);
                     adapter.notifyDataSetChanged();
                     d.dismiss();

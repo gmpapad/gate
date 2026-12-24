@@ -9,8 +9,9 @@ import android.os.Looper;
 import android.provider.Settings;
 
 /**
- * In the protected hours, if Gate's accessibility service or notification access gets switched
- * off, Gate switches it back on. This needs the one-time adb permission for secure settings.
+ * While Gate's settings are closed, its accessibility service and notification access can't be
+ * switched off for long: Gate switches them back on. This needs the one-time adb permission, and
+ * without it nothing here happens.
  */
 final class Keeper {
 
@@ -39,9 +40,14 @@ final class Keeper {
         return add(value, cn.flattenToString(), cn.flattenToShortString());
     }
 
+    static boolean able(Context c) {
+        return c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS")
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     static void repair(Context c) {
         try {
-            if (!Gray.canWrite(c) || !Rules.protectedNow(c) || Rules.emergencyActive(c)) return;
+            if (!able(c) || !Rules.settingsClosed(c)) return;
             ContentResolver cr = c.getContentResolver();
             ComponentName gate = new ComponentName(c, GateService.class);
             ComponentName notif = new ComponentName(c, NotifWatcher.class);
@@ -63,21 +69,19 @@ final class Keeper {
 
     private static ContentObserver observer;
 
-    /** Watches those settings, and the grey-screen settings, from whichever Gate service is alive. */
+    /** Watches those two settings from whichever part of Gate is alive. */
     static synchronized void watch(Context app) {
         try {
-            if (observer != null) return;
+            if (observer != null || !able(app)) return;
             final Context c = app.getApplicationContext();
             observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
                 @Override
                 public void onChange(boolean selfChange) {
                     repair(c);
-                    Gray.apply(c, Rules.grayWanted(c));
                 }
             };
             ContentResolver cr = c.getContentResolver();
-            for (String k : new String[]{A11Y, LISTENERS,
-                    "accessibility_display_daltonizer_enabled", "accessibility_display_daltonizer"}) {
+            for (String k : new String[]{A11Y, LISTENERS}) {
                 cr.registerContentObserver(Settings.Secure.getUriFor(k), false, observer);
             }
         } catch (Throwable t) {

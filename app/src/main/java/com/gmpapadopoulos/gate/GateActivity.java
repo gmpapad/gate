@@ -2,10 +2,10 @@ package com.gmpapadopoulos.gate;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
@@ -13,30 +13,33 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 
-/** The screen you see instead of the app or site. */
+import java.util.Objects;
+
+/** The screen in front of an app or site: what are you here for, it's shut, or time is up. */
 public class GateActivity extends Activity {
 
     static final String EXTRA_KIND = "kind";
     static final String EXTRA_PKG = "pkg";
     static final String EXTRA_SITE = "site";
-    static final String EXTRA_ADDRESS = "address";
     static final String EXTRA_HEADLINE = "headline";
     static final String EXTRA_DETAIL = "detail";
 
-    static final String KIND_WAIT = "wait";
-    static final String KIND_TIMEUP = "timeup";
-    static final String KIND_LOCKED = "locked";
+    static final String ASK = "ask";
+    static final String SHUT = "shut";
+    static final String TIME_UP = "time up";
+
+    private static final String BORED = "Bored or avoiding something";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private String kind;
     private String pkg;
     private String site;
-    private String address;
     private String label;
     private String reason;
     private int minutes;
     private int secondsLeft;
+    private long shownAt;
     private Button openBtn;
 
     private final Runnable tick = new Runnable() {
@@ -55,10 +58,14 @@ public class GateActivity extends Activity {
     }
 
     @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        build(intent);
+    protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        boolean same = Objects.equals(in.getStringExtra(EXTRA_KIND), kind)
+                && Objects.equals(in.getStringExtra(EXTRA_PKG), pkg)
+                && Objects.equals(in.getStringExtra(EXTRA_SITE), site)
+                && !SHUT.equals(kind);
+        setIntent(in);
+        if (!same) build(in); // asked again for the same thing: keep the countdown and your answer
     }
 
     @Override
@@ -70,111 +77,64 @@ public class GateActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        goBack();
+        // A "back" meant for the page behind can still arrive here in the first moment.
+        if (SystemClock.uptimeMillis() - shownAt > 700) goBack();
     }
 
     private void build(Intent in) {
         handler.removeCallbacksAndMessages(null);
+        shownAt = SystemClock.uptimeMillis();
         kind = in.getStringExtra(EXTRA_KIND);
-        if (kind == null) kind = KIND_WAIT;
+        if (kind == null) kind = ASK;
         pkg = in.getStringExtra(EXTRA_PKG);
         site = in.getStringExtra(EXTRA_SITE);
-        address = in.getStringExtra(EXTRA_ADDRESS);
         label = site != null ? site : Ui.label(this, pkg);
         reason = null;
-        minutes = KIND_TIMEUP.equals(kind) ? 5 : 10;
-        Config.Snapshot s = Config.get(this);
-        secondsLeft = s.waitSec;
+        secondsLeft = Config.get(this).waitSec;
+        long left = Rules.minutes(Rules.feedLeft(this));
+        minutes = (int) Math.min(5, left);
 
         LinearLayout col = Ui.column(this);
         col.setGravity(Gravity.CENTER_VERTICAL);
         col.setMinimumHeight(getResources().getDisplayMetrics().heightPixels - Ui.dp(this, 120));
-
-        String headline;
-        String detail;
-        String[] reasons;
-        if (KIND_LOCKED.equals(kind)) {
-            headline = orElse(in.getStringExtra(EXTRA_HEADLINE), label + " is shut for now.");
-            detail = orElse(in.getStringExtra(EXTRA_DETAIL), "");
-            reasons = null;
-        } else if (KIND_TIMEUP.equals(kind)) {
-            headline = "Your time on " + label + " is up.";
-            detail = "Close it, or take five more minutes.";
-            reasons = null;
-        } else {
-            headline = "What are you here for?";
-            detail = "You can still go in. It takes " + s.waitSec + " seconds.";
-            reasons = new String[]{"Post or reply", "Look something up",
-                    "Bored or avoiding something", "Not sure"};
-        }
-
         col.addView(Ui.text(this, label, 15, false, true));
-        col.addView(Ui.text(this, headline, 27, true, false), Ui.lp(this, 4));
-        if (!detail.isEmpty()) col.addView(Ui.text(this, detail, 16, false, false), Ui.lp(this, 4));
 
-        if (reasons != null) {
-            RadioGroup rg = new RadioGroup(this);
-            for (String r : reasons) {
-                RadioButton rb = new RadioButton(this);
-                rb.setId(View.generateViewId());
-                rb.setText(r);
-                rb.setTextSize(16);
-                rb.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), 0, Ui.dp(this, 10));
-                rg.addView(rb);
-            }
-            rg.setOnCheckedChangeListener((group, checkedId) -> {
-                RadioButton rb = group.findViewById(checkedId);
-                reason = rb == null ? null : rb.getText().toString();
-                refreshOpen();
-            });
-            col.addView(rg, Ui.lp(this, 16));
+        boolean messaging = site == null && Config.get(this).messaging(pkg);
+        if (SHUT.equals(kind)) {
+            String headline = in.getStringExtra(EXTRA_HEADLINE);
+            String detail = in.getStringExtra(EXTRA_DETAIL);
+            col.addView(Ui.text(this, headline == null ? label + " is shut for now." : headline, 27, true, false), Ui.lp(this, 4));
+            if (detail != null) col.addView(Ui.text(this, detail, 16, false, false), Ui.lp(this, 4));
+        } else if (TIME_UP.equals(kind)) {
+            col.addView(Ui.text(this, "Your time on " + label + " is up.", 27, true, false), Ui.lp(this, 4));
+            col.addView(Ui.text(this, left > 0 ? left + " min of feeds left today." : "That was all of today's feed time.",
+                    16, false, false), Ui.lp(this, 4));
+        } else {
+            col.addView(Ui.text(this, "What are you here for?", 27, true, false), Ui.lp(this, 4));
+            col.addView(Ui.text(this, left + " of " + Config.get(this).feedMin + " min of feeds left today.",
+                    16, false, false), Ui.lp(this, 4));
+            addQuestions(col, left);
         }
 
-        if (KIND_WAIT.equals(kind)) {
-            col.addView(Ui.text(this, "For how long?", 15, false, true), Ui.lp(this, 12));
-            RadioGroup mg = new RadioGroup(this);
-            mg.setOrientation(LinearLayout.HORIZONTAL);
-            int[] options = {5, 10, 20};
-            int checked = View.NO_ID;
-            for (int m : options) {
-                RadioButton rb = new RadioButton(this);
-                rb.setId(View.generateViewId());
-                rb.setText(m + " min");
-                rb.setTextSize(16);
-                rb.setTag(m);
-                rb.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 18), 0);
-                mg.addView(rb);
-                if (m == minutes) checked = rb.getId();
-            }
-            mg.check(checked);
-            mg.setOnCheckedChangeListener((group, checkedId) -> {
-                RadioButton rb = group.findViewById(checkedId);
-                if (rb != null && rb.getTag() instanceof Integer) minutes = (Integer) rb.getTag();
-            });
-            col.addView(mg);
+        String thing = Rules.oneThing(this);
+        String instead = Ui.instead(this);
+        if (!thing.isEmpty()) {
+            col.addView(Ui.text(this, "Today's one thing: " + thing, 16, false, false), Ui.lp(this, 16));
+        }
+        if (!instead.isEmpty() && !messaging) {
+            col.addView(Ui.text(this, "Or: " + instead, 16, false, false), Ui.lp(this, thing.isEmpty() ? 16 : 0));
         }
 
-        Button back = Ui.primary(this, KIND_TIMEUP.equals(kind) ? "Done" : "Back to what I was doing");
+        Button back = Ui.primary(this, TIME_UP.equals(kind) ? "Done" : "Back to what I was doing");
         back.setOnClickListener(v -> goBack());
-        col.addView(back, Ui.lp(this, 28));
+        col.addView(back, Ui.lp(this, 24));
 
-        boolean messaging = site == null && pkg != null && Config.MESSAGING.contains(pkg);
         if (messaging) {
-            Button call = Ui.secondary(this, "Call someone instead");
-            call.setOnClickListener(v -> {
-                try {
-                    startActivity(new Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    finish();
-                } catch (Throwable t) {
-                    Diag.e(this, "open the phone app", t);
-                }
-            });
-            col.addView(call, Ui.lp(this, 8));
-        } else if (!KIND_TIMEUP.equals(kind) && Rules.focusLeft(this) == 0 && !Rules.protectedNow(this)) {
+            Ui.addCallButtons(this, col, this::finish);
+        } else if (!TIME_UP.equals(kind) && !Locks.on(this, Locks.FOCUS) && !Rules.late()) {
             Button focus = Ui.secondary(this, "Start 25 minutes of study focus instead");
             focus.setOnClickListener(v -> {
                 Rules.startFocus(this, 25);
-                Quiet.apply(this, true);
                 goBack();
             });
             col.addView(focus, Ui.lp(this, 8));
@@ -185,92 +145,81 @@ public class GateActivity extends Activity {
         col.addView(openBtn, Ui.lp(this, 8));
 
         refreshOpen();
-        handler.postDelayed(tick, 1000);
+        if (!SHUT.equals(kind)) handler.postDelayed(tick, 1000);
         setContentView(Ui.screen(this, col));
     }
 
+    private void addQuestions(LinearLayout col, long left) {
+        RadioGroup why = new RadioGroup(this);
+        for (String r : new String[]{"Post or reply", "Look something up", BORED, "Not sure"}) {
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(r);
+            rb.setTextSize(16);
+            rb.setPadding(Ui.dp(this, 6), Ui.dp(this, 9), 0, Ui.dp(this, 9));
+            why.addView(rb);
+        }
+        why.setOnCheckedChangeListener((group, id) -> {
+            RadioButton rb = group.findViewById(id);
+            reason = rb == null ? null : rb.getText().toString();
+            refreshOpen();
+        });
+        col.addView(why, Ui.lp(this, 12));
+
+        RadioGroup time = new RadioGroup(this);
+        time.setOrientation(LinearLayout.HORIZONTAL);
+        for (int m : new int[]{5, 10, 20}) {
+            if (m > 5 && m > left) break;
+            RadioButton rb = new RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(Math.min(m, left) + " min");
+            rb.setTextSize(16);
+            rb.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 18), 0);
+            time.addView(rb);
+            if (m == 5) time.check(rb.getId());
+            rb.setOnClickListener(v -> minutes = (int) Math.min(m, left));
+        }
+        col.addView(time, Ui.lp(this, 8));
+    }
+
     private void refreshOpen() {
-        if (openBtn == null) return;
-        boolean timeUp = KIND_TIMEUP.equals(kind);
-        if (KIND_LOCKED.equals(kind) || (timeUp && Rules.sinkShut(this) != null)) {
+        boolean timeUp = TIME_UP.equals(kind);
+        if (SHUT.equals(kind) || Rules.feedShut(this) != null) {
             openBtn.setVisibility(View.GONE);
             return;
         }
-        String verb = timeUp ? "Five more minutes" : "Open anyway";
-        if (secondsLeft > 0) {
-            openBtn.setEnabled(false);
-            openBtn.setText(verb + " (" + secondsLeft + ")");
-        } else if (!timeUp && reason == null) {
-            openBtn.setEnabled(false);
-            openBtn.setText("Pick a reason above");
-        } else {
-            openBtn.setEnabled(true);
-            openBtn.setText(verb);
-        }
+        String verb = timeUp ? minutes + " more minutes" : "Open for " + minutes + " min";
+        openBtn.setEnabled(secondsLeft <= 0 && (timeUp || reason != null));
+        openBtn.setText(secondsLeft > 0 ? "Open (" + secondsLeft + ")"
+                : !timeUp && reason == null ? "Pick a reason above" : verb);
     }
 
     private void goBack() {
-        boolean timeUp = KIND_TIMEUP.equals(kind);
-        GateLog.add(this, timeUp ? GateLog.TIMEUP_DONE : GateLog.BACK, label, reason, 0);
-        if (site == null) {
-            Intent home = new Intent(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_HOME)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                startActivity(home);
-            } catch (Throwable ignored) {
-            }
+        GateLog.add(this, TIME_UP.equals(kind) ? GateLog.TIMEUP_DONE : GateLog.BACK, label, reason, 0);
+        if (site != null) {
+            // Gate now takes the browser off this page: back, or a new tab if that isn't enough.
+            GateService.leavingKey = "site:" + site;
+            GateService.leavingAt = SystemClock.uptimeMillis();
+        } else {
+            Ui.home(this);
         }
-        // For a site, the browser has already gone back a page, so just step aside.
         finish();
     }
 
     private void open() {
-        long now = System.currentTimeMillis();
-        boolean timeUp = KIND_TIMEUP.equals(kind);
-        if (timeUp) {
-            minutes = 5;
-            GateLog.add(this, GateLog.EXTENDED, label, null, 5);
-        } else {
-            GateLog.add(this, GateLog.OPENED, label, reason, KIND_WAIT.equals(kind) ? minutes : 0);
+        if (Rules.feedShut(this) != null) { // it closed while this screen was open
+            refreshOpen();
+            return;
         }
-
+        GateLog.add(this, TIME_UP.equals(kind) ? GateLog.EXTENDED : GateLog.OPENED, label, reason, minutes);
         String key = site != null ? "site:" + site : pkg;
-        if (key != null) {
-            GateService.openSince.put(key, now);
-            if (reason != null) GateService.openReason.put(key, reason);
-        }
-        if (site != null) {
-            GateService.openUntil.put("site:" + site, now + minutes * 60_000L);
-            String a = address != null ? address : site;
-            if (!a.startsWith("http://") && !a.startsWith("https://")) a = "https://" + a;
-            Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(a)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            if (pkg != null) view.setPackage(pkg);
-            try {
-                startActivity(view);
-            } catch (Throwable t) {
-                view.setPackage(null);
-                try {
-                    startActivity(view);
-                } catch (Throwable ignored) {
-                }
-            }
-        } else if (pkg != null) {
-            GateService.openUntil.put(pkg, now + minutes * 60_000L);
-            GateService.passOnce.put(pkg, now + 8000); // so this opening isn't counted twice
-            Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-            if (launch != null) {
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                try {
-                    startActivity(launch);
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-        finish();
-    }
+        long now = SystemClock.elapsedRealtime();
+        long ms = Math.min(minutes * 60_000L, Rules.feedLeft(this));
+        GateService.passes.put(key, new GateService.Pass(now, now + ms, reason));
 
-    private static String orElse(String s, String fallback) {
-        return s == null || s.isEmpty() ? fallback : s;
+        // The app or page is still there behind this screen, exactly as you left it.
+        GateService.arrivingPkg = pkg;
+        GateService.arrivingAt = now;
+        finish();
     }
 }

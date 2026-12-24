@@ -13,21 +13,19 @@ import android.widget.Toast;
 
 import java.util.Locale;
 
-/** Shown when the loop detector fires: a three-minute break. */
+/** The three minute break. It closes by itself when it's over. */
 public class CooldownActivity extends Activity {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView timer;
-    private Button done;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            long left = Rules.cooldownUntil(CooldownActivity.this) - System.currentTimeMillis();
+            long left = Locks.left(CooldownActivity.this, Locks.BREAK);
             if (left <= 0) {
-                finish(); // the break is over, nothing left to hold you here
-                timer.setText("00:00");
-                done.setText("Done");
+                // Not back into whatever you were going round in.
+                leave();
                 return;
             }
             long sec = (left + 999) / 1000;
@@ -39,37 +37,28 @@ public class CooldownActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        build();
+    }
+
+    @Override
+    protected void onNewIntent(Intent in) {
+        super.onNewIntent(in);
+        build(); // this may be a new break with a new reason
+    }
+
+    private void build() {
         LinearLayout col = Ui.column(this);
         col.addView(Ui.text(this, "Short break.", 28, true, false));
-        col.addView(Ui.text(this,
-                Rules.st(this).getString("cdWhy", "A lot of openings in a short time.") + " The phone takes a "
-                        + Rules.COOLDOWN_MIN + " minute break. These stay open meanwhile:",
-                16, false, false));
+        col.addView(Ui.text(this, Rules.st(this).getString("breakWhy", "A lot of openings in a short time.")
+                + " The phone rests for " + Rules.BREAK_MIN + " minutes. These stay open:", 16, false, false));
         timer = Ui.text(this, "", 44, true, false);
         col.addView(timer, Ui.lp(this, 12));
+        col.addView(Ui.basics(this), Ui.lp(this, 4));
 
-        LinearLayout quick = new LinearLayout(this);
-        quick.setOrientation(LinearLayout.HORIZONTAL);
-        for (String[] q : Config.QUICK) {
-            String pkg = null;
-            for (int i = 1; i < q.length && pkg == null; i++) if (Ui.installed(this, q[i])) pkg = q[i];
-            if (pkg == null) continue;
-            final String target = pkg;
-            Button b = Ui.secondary(this, q[0]);
-            b.setOnClickListener(v -> {
-                Intent li = getPackageManager().getLaunchIntentForPackage(target);
-                if (li == null) return;
-                try {
-                    startActivity(li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                } catch (Throwable ignored) {
-                }
-            });
-            quick.addView(b, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        }
-        col.addView(quick, Ui.lp(this, 4));
+        String instead = Ui.instead(this);
+        if (!instead.isEmpty()) col.addView(Ui.text(this, "Three minutes is enough to: " + instead, 16, false, false), Ui.lp(this, 12));
 
-        col.addView(Ui.text(this, "What were you trying to get away from? (optional, only you see it)",
+        col.addView(Ui.text(this, "What were you trying to get away from? Only if you want to.",
                 14, false, true), Ui.lp(this, 16));
         EditText note = Ui.field(this, "Studying, a message, being tired...", false, false);
         col.addView(note);
@@ -77,12 +66,11 @@ public class CooldownActivity extends Activity {
         save.setOnClickListener(v -> {
             String t = note.getText().toString().trim();
             if (t.isEmpty()) return;
-            GateLog.add(this, GateLog.LOOP_NOTE, "Loop", t, 0);
-            boolean ok = Notes.add(this, "Break", t);
-            if (!ok) {
+            if (!Notes.add(this, "Break", t)) {
                 Toast.makeText(this, "Couldn't save. Try again.", Toast.LENGTH_LONG).show();
                 return;
             }
+            GateLog.add(this, GateLog.LOOP_NOTE, "Break", t, 0);
             note.setText("");
             if (!KeepLink.auto(this) || !KeepLink.sendNew(this)) {
                 Toast.makeText(this, "Saved in Gate", Toast.LENGTH_SHORT).show();
@@ -90,22 +78,21 @@ public class CooldownActivity extends Activity {
         });
         col.addView(save);
 
-        done = Ui.primary(this, "Put the phone down");
-        done.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            } catch (Throwable ignored) {
-            }
-            finish();
-        });
+        Button done = Ui.primary(this, "Put the phone down");
+        done.setOnClickListener(v -> leave());
         col.addView(done, Ui.lp(this, 24));
         setContentView(Ui.screen(this, col));
+    }
+
+    private void leave() {
+        Ui.home(this);
+        finish();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        handler.removeCallbacks(tick);
         handler.post(tick);
     }
 
@@ -118,6 +105,6 @@ public class CooldownActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        done.performClick();
+        leave();
     }
 }
