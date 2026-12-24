@@ -171,6 +171,13 @@ final class Notes {
         return out;
     }
 
+    /** A journal saved a second time keeps its place in the list, so the last line isn't always newest. */
+    static long newest(List<Entry> list) {
+        long t = 0;
+        for (Entry e : list) t = Math.max(t, e.t);
+        return t;
+    }
+
     static String format(List<Entry> list) {
         StringBuilder sb = new StringBuilder();
         for (Entry e : list) {
@@ -245,8 +252,7 @@ final class Notes {
 
     private static void send(Activity a, List<Entry> fresh, Runnable onChange) {
         copy(a, format(fresh));
-        long last = fresh.get(fresh.size() - 1).t;
-        Rules.st(a).edit().putLong(PREF_SENT, last).apply();
+        Rules.st(a).edit().putLong(PREF_SENT, newest(fresh)).apply();
         if (onChange != null) onChange.run();
         if (Config.docUrl(a).isEmpty()) {
             Toast.makeText(a, "Copied. Add the link to your doc in Gate settings to open it from here.",

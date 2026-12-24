@@ -48,8 +48,7 @@ final class KeepLink {
                 + LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH));
         String body = fresh.size() == 1 ? fresh.get(0).text : Notes.format(fresh);
         startedAt = System.currentTimeMillis();
-        pendingUpTo = 0;
-        for (Notes.Entry e : fresh) pendingUpTo = Math.max(pendingUpTo, e.t); // a re-saved journal isn't the last line
+        pendingUpTo = Notes.newest(fresh);
         String first = fresh.get(0).text.trim();
         sample = first.substring(0, Math.min(24, first.length()));
         seen = false;

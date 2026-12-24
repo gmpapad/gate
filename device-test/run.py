@@ -484,6 +484,26 @@ def _():
     assert find("Everything works"), texts()[:12]
 
 
+@test("Every screen can be read in dark mode")
+def _():
+    fresh("14:00", wait=15)
+    sh("cmd uimode night yes")
+    try:
+        launch(IG)
+        covered("GateActivity", "What are you here for")
+        shot("dark-gate")
+        home()
+        launch(GATE, cls=".HomeActivity")
+        covered("HomeActivity", "Capture")
+        shot("dark-home")
+        launch(GATE, cls=".AppsActivity")
+        launch(GATE, cls=".HealthActivity")
+        time.sleep(3)
+        shot("dark-health")
+    finally:
+        sh("cmd uimode night no")
+
+
 @test("Settings survive leaving the screen")
 def _():
     fresh("14:00", people="Maria", sites="instagram.com\nyoutube.com")
