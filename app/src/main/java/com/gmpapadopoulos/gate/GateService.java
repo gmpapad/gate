@@ -123,9 +123,9 @@ public class GateService extends AccessibilityService {
     private long screenOffAt;
     private long lookedAt;
     private int unseen;
-    /** The app that came to the front last, and when Gate noticed. */
+    /** The last app in front that isn't Gate, and when Gate last saw a different one come up. */
     private String openedPkg;
-    private long openedAt;
+    private long changedAt;
     private String besidePkg;
     private long besideAt;
     private long recentsCheckedAt;
@@ -292,6 +292,7 @@ public class GateService extends AccessibilityService {
             }
             countTime();
             Sit.note(this);
+            Sit.finish(this);
             look(true);
             checkBrowser(); // a still page sends no events
             if (fg != null && GuardedPages.HOSTS.contains(fg)) guardSettings();
@@ -362,9 +363,9 @@ public class GateService extends AccessibilityService {
             if (isActivity(pkg, cls)) {
                 // Gate is already in front of this app, so this is the news of its opening, late.
                 if (App.screenUp && pkg.equals(covered) && getPackageName().equals(fg)) lookSoon(700);
-                // Or older than the moment Gate saw the app itself. If it is there now, a look finds it.
-                else if (pkg.equals(openedPkg) && !pkg.equals(fg) && ev.getEventTime() < openedAt + 300) lookSoon(400);
-                else entered(pkg, cls, true);
+                // Or older than what Gate has seen on the screen since. A look finds what is there now.
+                else if (!pkg.equals(fg) && stale(pkg, ev.getEventTime())) lookSoon(400);
+                else entered(pkg, cls, true, ev.getEventTime());
             }
             else if (!pkg.equals(fg)) lookSoon(300); // a dialog or a part of an app Gate missed
         } else if (!window && !pkg.equals(fg) && Config.get(this).mode(pkg) != Config.OFF
@@ -423,7 +424,7 @@ public class GateService extends AccessibilityService {
         }
         if (!top.equals(fg)) {
             if (isOpening && fg != null && !fg.isEmpty()) Diag.log(this, "Saw " + top + " on screen without an event");
-            entered(top, "", isOpening && fg != null);
+            entered(top, "", isOpening && fg != null, SystemClock.uptimeMillis());
         } else if (!top.equals(getPackageName())) {
             enforce(judge(fg), 0, false);
         }
@@ -458,8 +459,13 @@ public class GateService extends AccessibilityService {
         besidePkg = null;
     }
 
+    /** Events can arrive long after they happened, and out of step with what Gate saw by itself. */
+    private boolean stale(String pkg, long at) {
+        return at < changedAt + (pkg.equals(openedPkg) ? 300 : 0);
+    }
+
     /** An app came to the front, or another screen of the same app did. */
-    private void entered(String pkg, String cls, boolean isOpening) {
+    private void entered(String pkg, String cls, boolean isOpening, long at) {
         if (pkg.equals(fg)) {
             boolean moved = !cls.isEmpty() && !cls.equals(fgCls);
             if (!cls.isEmpty()) fgCls = cls;
@@ -470,10 +476,14 @@ public class GateService extends AccessibilityService {
         fg = pkg;
         fgCls = cls;
         blocked = false;
+        changedAt = at;
         if (!GuardedPages.HOSTS.contains(pkg)) guardedCls = "";
         // Time runs in the meditation app and on Gate's own sitting screen, nowhere else.
         if (Config.meditation(pkg)) Sit.run(this);
-        else if (!pkg.equals(getPackageName()) || HomeActivity.showing) Sit.pause(this);
+        else if (!pkg.equals(getPackageName()) || HomeActivity.showing) {
+            Sit.finish(this); // in case the time was up and its alarm is late
+            Sit.pause(this);
+        }
         if (pkg.equals(getPackageName())) { // Gate's own screen, the site behind it stays noted
             if (HomeActivity.showing) {
                 sinceHome = true;
@@ -488,7 +498,6 @@ public class GateService extends AccessibilityService {
         webAppSince = 0;
         checkBrowserSoon(150);
         openedPkg = pkg;
-        openedAt = SystemClock.uptimeMillis();
         int openings = isOpening ? countOpening(pkg) : 0;
         enforce(judge(pkg), openings, isOpening);
     }
