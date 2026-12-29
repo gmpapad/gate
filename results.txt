@@ -1,0 +1,63 @@
+PASS  Uninstall protection: one button, and only then Gate's pages close
+PASS  Gate covers Instagram, and opens it after the wait
+PASS  Back at the gate leads home, not into the app
+PASS  Wanting company offers a call instead
+PASS  Thirty tries: a blocked app never stays open
+PASS  An app that is already open when Gate starts gets covered
+PASS  The day's minutes run out while you are in it
+PASS  Time still ends after the shade was pulled down and up
+PASS  Someone on the list also gets through a break
+PASS  Sound and corner video stop when Gate covers the app
+PASS  Five openings of blocked apps start the break
+PASS  WhatsApp: three openings, the fourth shuts it and the feeds
+PASS  Looking something up from a chat is the same visit
+PASS  A message from someone on the list opens a shut WhatsApp, a stranger's doesn't
+PASS  Focus: messages only from the list, feeds shut, other apps open
+PASS  Calls get through a shut WhatsApp, and the call screen stays
+PASS  Unlocking straight into WhatsApp is an opening
+PASS  Night lock: ordinary apps shut, phone and a WhatsApp call stay
+PASS  Emergency dialer opens at night
+PASS  Changing the clock by hand doesn't end the night
+PASS  Emergency exit: the night opens, feeds don't
+PASS  Morning: the time doesn't exist while you write, then Keep, Headspace, open
+PASS  Morning: sitting in silence, and the phone opens by itself
+PASS  Morning: one skip a week, nothing written isn't saved
+PASS  A captured note lands in Keep once
+PASS  Keep: without a Save button, and with one that does nothing, going back saves it
+PASS  Keep: a new version that asks for a new note or an old one first
+PASS  Keep: a note that never arrives is noticed, asked about and sent again
+PASS  Keep: a sign-in page is not a saved note
+PASS  Grey and quiet come at 23:00 and leave in the morning
+PASS  Grey comes back when its mode is switched off by hand
+PASS  Recent apps view closes
+PASS  The notification shade stays open
+PASS  Gate's pages in Settings are closed at every hour, others stay open
+PASS  Trying quickly ten times doesn't get through to Gate's switch
+PASS  Deactivate on the admin page never gets as far as OK
+PASS  The list behind the volume keys doesn't offer Gate
+PASS  Android itself refuses to uninstall, and an update goes through
+PASS  Removing Gate takes a day, then the pages open
+PASS  Gate's icon opens its home, and back leaves it
+PASS  Meetings open at night
+PASS  Back to what I was doing returns to the app before
+PASS  Turning the phone doesn't restart the wait
+PASS  A blocked app in split screen is closed
+PASS  Gate's own settings: open by day, closed after it stopped you
+PASS  Every screen can be read in dark mode
+PASS  Settings survive leaving the screen
+PASS  Home says what is missing, with a button
+PASS  With the computer step done, Gate switches itself back on
+PASS  Gate comes back when its process is killed, and the break goes on
+PASS  Firefox: an ordinary site is left alone, Instagram is stopped
+PASS  Firefox: the gate waits for an answer as long as it takes
+PASS  Firefox: opened at the gate, the page stays, then time is up
+PASS  Firefox: the tab overview and the start page are not pages
+PASS  Firefox: ten new tabs in a minute start the break
+PASS  Remove Gate now: the protection goes and Android asks
+PASS  Updating over v0.14 keeps notes, people and settings
+PASS  Updating over v0.15 keeps notes, people and settings
+PASS  After a restart Gate is back and a lock goes on
+
+59 of 59 passed
+
+No crashes in Gate.

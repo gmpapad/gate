@@ -1,0 +1,388 @@
+Android 17 API 37 1440 3120
+
+=== Uninstall protection: one button, and only then Gate's pages close
+  PASS (23s)
+
+=== Gate covers Instagram, and opens it after the wait
+  PASS (21s)
+
+=== Back at the gate leads home, not into the app
+  PASS (11s)
+
+=== Wanting company offers a call instead
+  PASS (15s)
+
+=== Thirty tries: a blocked app never stays open
+  PASS (59s)
+
+=== An app that is already open when Gate starts gets covered
+  PASS (9s)
+
+=== The day's minutes run out while you are in it
+  PASS (50s)
+
+=== Time still ends after the shade was pulled down and up
+  PASS (45s)
+
+=== Someone on the list also gets through a break
+  PASS (24s)
+
+=== Sound and corner video stop when Gate covers the app
+  PASS (7s)
+
+=== Five openings of blocked apps start the break
+  PASS (29s)
+
+=== WhatsApp: three openings, the fourth shuts it and the feeds
+  PASS (27s)
+
+=== Looking something up from a chat is the same visit
+  PASS (18s)
+
+=== A message from someone on the list opens a shut WhatsApp, a stranger's doesn't
+  PASS (35s)
+
+=== Focus: messages only from the list, feeds shut, other apps open
+  PASS (23s)
+
+=== Calls get through a shut WhatsApp, and the call screen stays
+  PASS (33s)
+
+=== Unlocking straight into WhatsApp is an opening
+  PASS (51s)
+
+=== Night lock: ordinary apps shut, phone and a WhatsApp call stay
+  PASS (51s)
+
+=== Emergency dialer opens at night
+   on top: ('com.android.phone', '.EmergencyDialer')
+  PASS (17s)
+
+=== Changing the clock by hand doesn't end the night
+   zone: Arg ManualTimeZoneSuggestion{mZoneId=Asia/Tokyo, mDebugInfo=[Command line injection]} injected. Mon Dec 28 18:30:03 JST 2026
+  PASS (14s)
+
+=== Emergency exit: the night opens, feeds don't
+  PASS (26s)
+
+=== Morning: the time doesn't exist while you write, then Keep, Headspace, open
+  PASS (278s)
+
+=== Morning: sitting in silence, and the phone opens by itself
+  PASS (42s)
+
+=== Morning: one skip a week, nothing written isn't saved
+  PASS (20s)
+
+=== A captured note lands in Keep once
+  PASS (36s)
+
+=== Keep: without a Save button, and with one that does nothing, going back saves it
+  PASS (44s)
+
+=== Keep: a new version that asks for a new note or an old one first
+  PASS (19s)
+
+=== Keep: a note that never arrives is noticed, asked about and sent again
+  PASS (41s)
+
+=== Keep: a sign-in page is not a saved note
+12-28 14:00:02  Updated to rules version 16
+12-28 14:00:02  Started after android.intent.action.BOOT_COMPLETED
+12-28 14:00:02  Notification reader connected
+12-28 14:00:02  Gate service connected
+12-28 14:00:04  Uninstall protection on
+12-28 14:00:14  Saw com.google.android.keep on screen without an event
+12-28 14:00:26  Keep: can't find the note on its screen. On screen: TextView "FakeKeep"; 
+12-28 14:00:26  Keep: not saved, its screen looks different. Press Save there yourself
+  PASS (30s)
+
+=== Grey and quiet come at 23:00 and leave in the morning
+      ZenRule[id=1f841c7124e14148955a4402bd9f07ad,state=STATE_TRUE,enabled=TRUE,conditionOverride=OVERRIDE_NONE,name=Gate quie ... deviceEffects=null,allowManualInvocation=false,iconResName=null,triggerDescription=23:00 to 07:00 and during study focus,type=-1,disabledOrigin=0,legacySuppressedEffects=0,lastActivation=2026-12-28T23:10:02.937558Z,lastManualActivation=null,lastDeactivation=null,lastManualDeactivation=null],
+      ZenRule[id=71a31ee89b7c4ad78a55e80fb934fd70,state=STATE_TRUE,enabled=TRUE,conditionOverride=OVERRIDE_NONE,name=Gate grey ... deviceEffects=[grayscale],allowManualInvocation=false,iconResName=null,triggerDescription=23:00 to 08:30,type=-1,disabledOrigin=0,legacySuppressedEffects=0,lastActivation=2026-12-28T23:10:02.895Z,lastManualActivation=null,lastDeactivation=null,lastManualDeactivation=null]},
+  PASS (9s)
+
+=== Grey comes back when its mode is switched off by hand
+12-28 23:10:02  Updated to rules version 16
+12-28 23:10:02  Removed a leftover mode
+12-28 23:10:02  Removed a leftover mode
+12-28 23:10:02  Started after android.intent.action.BOOT_COMPLETED
+12-28 23:10:02  Gate grey created
+12-28 23:10:02  Gate grey on
+12-28 23:10:03  Gate quiet created
+12-28 23:10:03  Gate quiet on
+12-28 23:10:03  Gate service connected
+12-28 23:10:03  Notification reader connected
+12-28 23:10:04  Uninstall protection on
+  PASS (20s)
+
+=== Recent apps view closes
+  PASS (11s)
+
+=== The notification shade stays open
+  PASS (14s)
+
+=== Gate's pages in Settings are closed at every hour, others stay open
+    14:00 App info closed
+    14:00 Accessibility closed
+    14:00 Do Not Disturb access closed
+    14:00 Notification access closed
+    14:00 Uninstall closed
+    14:00 Admin closed
+    23:30 App info closed
+    23:30 Accessibility closed
+    23:30 Do Not Disturb access closed
+    23:30 Notification access closed
+    23:30 Uninstall closed
+    23:30 Admin closed
+  PASS (125s)
+
+=== Trying quickly ten times doesn't get through to Gate's switch
+  PASS (18s)
+
+=== Deactivate on the admin page never gets as far as OK
+    ('com.google.android.apps.nexuslauncher', '.NexusLauncherActivity') ['2:00', '2:00\u202fPM', 'Android System notification: ', 'T-Mobile, signal full.', 'Wifi signal full.', 'Battery charging, 100 percent.', 'At a glance', 'Mon, Dec 28']
+  PASS (25s)
+
+=== The list behind the volume keys doesn't offer Gate
+   others: com.gmpapadopoulos.gate/com.gmpapadopoulos.gate.GateService
+com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService
+    Starting: Intent { act=com.android.internal.intent.action.CHOOSE_ACCESSIBILITY_BUTTON cmp=android/com.android.internal.accessibility.dialog.AccessibilityShortcutChooserActivity }
+    ('com.google.android.apps.nexuslauncher', '.NexusLauncherActivity') ['2:00', '2:00\u202fPM', 'Android System notification: ', 'T-Mobile, signal full.', 'Wifi signal full.', 'Battery charging, 100 percent.', 'At a glance', 'Mon, Dec 28', 'Mon, Dec 28', 'Gmail']
+    12-28 14:00:02  Updated to rules version 16
+12-28 14:00:02  Started after android.intent.action.BOOT_COMPLETED
+12-28 14:00:02  Notification reader connected
+12-28 14:00:02  Gate service connected
+12-28 14:00:04  Uninstall protection on
+12-28 14:00:05  Closed Gate's page in Settings: the accessibility shortcut
+  PASS (14s)
+
+=== Android itself refuses to uninstall, and an update goes through
+   uninstall: Failure [DELETE_FAILED_DEVICE_POLICY_MANAGER]
+   media: Result: Bundle[{android.intent.extra.STREAM=Supplier{VAL_PARCELABLE@64+128}}]
+Row: 0 _id=19
+   installer: ('com.google.android.packageinstaller', 'com.android.packageinstaller.v2.ui.InstallLaunch') ['2:00', '2:00\u202fPM', 'Android System notification: ', 'T-Mobile, signal full.', 'Wifi signal full.', 'Battery charging, 100 percent.', 'Your phone and personal data are more vulnerable to attack by unknown apps. By installing this app, you agree that you are responsible for any damage to your phone or loss of data that may result from its use.', 'Cancel', 'Continue']
+  PASS (18s)
+
+=== Removing Gate takes a day, then the pages open
+  PASS (35s)
+
+=== Gate's icon opens its home, and back leaves it
+  PASS (9s)
+
+=== Meetings open at night
+   Meet installed: 
+  PASS (5s)
+
+=== Back to what I was doing returns to the app before
+  PASS (15s)
+
+=== Turning the phone doesn't restart the wait
+  PASS (22s)
+
+=== A blocked app in split screen is closed
+    SERVICE com.android.systemui/.SystemUIService 4ca3ac4 pid=1135 user=0
+  Client:
+    Dump starting: 12-28 14:00:10.000
+
+    com.android.systemui.wmshell.WMShell:
+    ----------------------------------------------------------------------------
+
+    NORMAL dump took 72ms -- com.android.systemui.wmshell
+    just after: ('com.gmpapadopoulos.gate', '.GateActivity') []
+  PASS (22s)
+
+=== Gate's own settings: open by day, closed after it stopped you
+  PASS (29s)
+
+=== Every screen can be read in dark mode
+  PASS (18s)
+
+=== Settings survive leaving the screen
+  PASS (13s)
+
+=== Home says what is missing, with a button
+  PASS (9s)
+
+=== With the computer step done, Gate switches itself back on
+  PASS (6s)
+
+=== Gate comes back when its process is killed, and the break goes on
+  PASS (18s)
+    welcome page: Continue
+    welcome page: Cancel
+    welcome page: Not now
+
+=== Firefox: an ordinary site is left alone, Instagram is stopped
+      {'t': 'Example Domain', 'd': '', 'i': '', 'c': 'android.webkit.WebView'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'This domain is for use in documentation examples without needing permission. This is not a service; avoid relying on it for testing and monitoring purposes.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'هذا النطاق مُخصص للاستخدام في أمثلة التوثيق دون الحاجة إلى إذن. هذه ليست خدمة، يُرجى تجنب الاعتماد عليها لأغراض الاختبار والمراقبة.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '该域名仅用于文档示例，无需获得许可。这并非一项服务，请勿将其用于测试和监控目的。', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'L’usage de ce domaine est réservé à des exemples de documentation, sans autorisation préalable. Il ne s’agit pas d’un service ; son utilisation à des fins de test ou de surveillance est à éviter.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'Данный домен предназначен для использования в примерах документации без необходимости получения предварительного разрешения. Это не сервис; не рекомендуется его использование для тестирования и мониторинга.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': 'Este dominio está destinado al uso en ejemplos de documentación sin necesidad de permiso. Esto no es un servicio; evitar utilizarlo para realizar pruebas o monitoreos.', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'t': '', 'd': 'Learn more', 'i': '', 'c': 'android.view.View'}
+      {'t': 'Learn more', 'd': '', 'i': '', 'c': 'android.view.View'}
+      {'d': 'Site information', 'i': 'browser.toolbar.site.info.secure', 'c': 'android.widget.Button'}
+      {'d': ' example.com. Search or enter address', 'i': 'ADDRESSBAR_URL_BOX', 'c': 'android.view.View'}
+      {'d': 'New tab', 'c': 'android.widget.Button'}
+      {'i': 'ADDRESSBAR_TABS_COUNTER', 'c': 'android.view.View'}
+      {'d': '', 'c': 'android.view.View'}
+      {'d': 'Non-private Tabs Open: 2. Tap to switch tabs.', 'i': 'TabCounterTestTags.tabCounter', 'c': 'android.view.View'}
+      {'d': 'More options', 'c': 'android.widget.Button'}
+   after back: ('com.google.android.apps.nexuslauncher', '.NexusLauncherActivity')
+  PASS (44s)
+
+=== Firefox: the gate waits for an answer as long as it takes
+  PASS (58s)
+
+=== Firefox: opened at the gate, the page stays, then time is up
+  PASS (44s)
+
+=== Firefox: the tab overview and the start page are not pages
+      {'c': 'android.view.View'}
+      {'t': 'Example Domain', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Example Domain', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'Example Domain', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Example Domain', 'c': 'android.widget.Button'}
+      {'t': 'Create a tab group', 'c': 'android.widget.TextView'}
+      {'t': 'Drag one tab onto another to group them.', 'c': 'android.widget.TextView'}
+      {'d': 'Dismiss tab group onboarding', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'Instagram', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Instagram', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'Example Domain', 'c': 'android.widget.TextView'}
+      {'d': 'Close tab Example Domain', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'t': 'You’re protected', 'c': 'android.widget.TextView'}
+      {'d': 'Private Tabs Open: 0. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Normal Tabs Open: 4. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Non-private Tabs Open: 4. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': '0 tab groups open. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Synced Tabs Open: 0. Tap to switch tabs.', 'c': 'android.view.View'}
+      {'d': 'Open tab search', 'c': 'android.widget.Button'}
+      {'d': 'Open tabs menu', 'c': 'android.widget.Button'}
+      {'c': 'android.view.View'}
+      {'d': 'Add tab', 'c': 'android.view.View'}
+  PASS (30s)
+
+=== Firefox: ten new tabs in a minute start the break
+  PASS (31s)
+
+=== Remove Gate now: the protection goes and Android asks
+  PASS (15s)
+
+=== Updating over v0.14 keeps notes, people and settings
+SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+   old: Performing Streamed Install
+Success
+   new: Performing Streamed Install
+Success
+  PASS (11s)
+
+=== Updating over v0.15 keeps notes, people and settings
+SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+SELinux: Loaded file context from:
+		/system/etc/selinux/plat_file_contexts
+		/system_ext/etc/selinux/system_ext_file_contexts
+		/product/etc/selinux/product_file_contexts
+		/vendor/etc/selinux/vendor_file_contexts
+		/odm/etc/selinux/odm_file_contexts
+   old: Performing Streamed Install
+Success
+   new: Performing Streamed Install
+Success
+  PASS (9s)
+
+=== After a restart Gate is back and a lock goes on
+  PASS (72s)
+18.93 5.33 1.82 15/2778 3909
+
+PASS  Uninstall protection: one button, and only then Gate's pages close
+PASS  Gate covers Instagram, and opens it after the wait
+PASS  Back at the gate leads home, not into the app
+PASS  Wanting company offers a call instead
+PASS  Thirty tries: a blocked app never stays open
+PASS  An app that is already open when Gate starts gets covered
+PASS  The day's minutes run out while you are in it
+PASS  Time still ends after the shade was pulled down and up
+PASS  Someone on the list also gets through a break
+PASS  Sound and corner video stop when Gate covers the app
+PASS  Five openings of blocked apps start the break
+PASS  WhatsApp: three openings, the fourth shuts it and the feeds
+PASS  Looking something up from a chat is the same visit
+PASS  A message from someone on the list opens a shut WhatsApp, a stranger's doesn't
+PASS  Focus: messages only from the list, feeds shut, other apps open
+PASS  Calls get through a shut WhatsApp, and the call screen stays
+PASS  Unlocking straight into WhatsApp is an opening
+PASS  Night lock: ordinary apps shut, phone and a WhatsApp call stay
+PASS  Emergency dialer opens at night
+PASS  Changing the clock by hand doesn't end the night
+PASS  Emergency exit: the night opens, feeds don't
+PASS  Morning: the time doesn't exist while you write, then Keep, Headspace, open
+PASS  Morning: sitting in silence, and the phone opens by itself
+PASS  Morning: one skip a week, nothing written isn't saved
+PASS  A captured note lands in Keep once
+PASS  Keep: without a Save button, and with one that does nothing, going back saves it
+PASS  Keep: a new version that asks for a new note or an old one first
+PASS  Keep: a note that never arrives is noticed, asked about and sent again
+PASS  Keep: a sign-in page is not a saved note
+PASS  Grey and quiet come at 23:00 and leave in the morning
+PASS  Grey comes back when its mode is switched off by hand
+PASS  Recent apps view closes
+PASS  The notification shade stays open
+PASS  Gate's pages in Settings are closed at every hour, others stay open
+PASS  Trying quickly ten times doesn't get through to Gate's switch
+PASS  Deactivate on the admin page never gets as far as OK
+PASS  The list behind the volume keys doesn't offer Gate
+PASS  Android itself refuses to uninstall, and an update goes through
+PASS  Removing Gate takes a day, then the pages open
+PASS  Gate's icon opens its home, and back leaves it
+PASS  Meetings open at night
+PASS  Back to what I was doing returns to the app before
+PASS  Turning the phone doesn't restart the wait
+PASS  A blocked app in split screen is closed
+PASS  Gate's own settings: open by day, closed after it stopped you
+PASS  Every screen can be read in dark mode
+PASS  Settings survive leaving the screen
+PASS  Home says what is missing, with a button
+PASS  With the computer step done, Gate switches itself back on
+PASS  Gate comes back when its process is killed, and the break goes on
+PASS  Firefox: an ordinary site is left alone, Instagram is stopped
+PASS  Firefox: the gate waits for an answer as long as it takes
+PASS  Firefox: opened at the gate, the page stays, then time is up
+PASS  Firefox: the tab overview and the start page are not pages
+PASS  Firefox: ten new tabs in a minute start the break
+PASS  Remove Gate now: the protection goes and Android asks
+PASS  Updating over v0.14 keeps notes, people and settings
+PASS  Updating over v0.15 keeps notes, people and settings
+PASS  After a restart Gate is back and a lock goes on
+
+59 of 59 passed
+
+No crashes in Gate.
+
