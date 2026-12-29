@@ -37,5 +37,6 @@ public class App extends Application {
         OsDay.load(this, null);
         Modes.tidy(this);
         Keeper.watch(this);
+        Keeper.repair(this);
     }
 }

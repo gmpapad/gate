@@ -1,5 +1,6 @@
 package com.gmpapadopoulos.gate;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -82,7 +83,7 @@ public class HomeActivity extends Activity {
         // Capture
         col.addView(Ui.header(this, "Capture"));
         col.addView(Ui.text(this, "Had a thought? Put it here instead of opening an app.", 14, false, true));
-        EditText capture = Ui.field(this, "A thought, a task, an idea", false, false);
+        EditText capture = Ui.prose(Ui.field(this, "A thought, a task, an idea", false, false));
         col.addView(capture);
         LinearLayout capRow = new LinearLayout(this);
         capRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -135,6 +136,12 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         showing = true;
+        if (Keeper.armed(this) && !Rules.st(this).getBoolean("askedNotes", false)
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Rules.st(this).edit().putBoolean("askedNotes", true).apply();
+            // Only used to say that Gate has been switched off.
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8);
+        }
         refreshSetup();
         refreshToday();
         OsDay.load(this, () -> {
@@ -156,7 +163,8 @@ public class HomeActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        // This is home. There's nowhere further back to go.
+        // As the phone's home there's nowhere further back to go.
+        if (!Apps.isHome(this, getPackageName())) finish();
     }
 
     private void refreshClock() {
@@ -216,7 +224,7 @@ public class HomeActivity extends Activity {
             focus.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
                     .setTitle("How long can you hold it?")
                     .setMessage("Feeds shut. WhatsApp and Messenger open only if someone on your list writes. "
-                            + "Every call rings, other notifications stay silent, music keeps playing. "
+                            + "Calls ring, other notifications stay silent, music keeps playing. "
                             + "It ends by itself, or with the emergency exit.")
                     .setPositiveButton("50 min", (d, w) -> focus(50))
                     .setNeutralButton("25 min", (d, w) -> focus(25))
@@ -249,6 +257,21 @@ public class HomeActivity extends Activity {
             fix.setOnClickListener(v -> Ui.start(this, i.fix));
             setup.addView(fix);
         }
+        String note = KeepLink.unsure(this);
+        if (note == null) return;
+        setup.addView(Ui.text(this, "Did \"" + note + "\" arrive in Keep? Gate can't see it there.",
+                15, true, false), Ui.lp(this, 12));
+        LinearLayout row = new LinearLayout(this);
+        for (boolean yes : new boolean[]{true, false}) {
+            Button b = Ui.secondary(this, yes ? "Yes" : "No");
+            b.setOnClickListener(v -> {
+                KeepLink.answer(this, yes);
+                refreshSetup();
+                refreshInbox();
+            });
+            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        setup.addView(row);
     }
 
     private volatile boolean appsLoading;

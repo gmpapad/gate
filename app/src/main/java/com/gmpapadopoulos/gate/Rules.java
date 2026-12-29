@@ -20,7 +20,7 @@ final class Rules {
     static final int MORNING_OPEN = 8 * 60 + 30;
     static final int NIGHT_WORDS = 150;
     static final int MORNING_WORDS = 120;
-    static final int MEDITATION_MS = 7 * 60_000;
+    static final int MEDITATION_MS = 5 * 60_000;
 
     static final int BREAK_MIN = 3;
     static final int LOOP_LAUNCHES = 5;
@@ -276,6 +276,11 @@ final class Rules {
 
     static void markNightOverride(Context c) {
         st(c).edit().putString("nightOverride", Clock.today()).apply();
+    }
+
+    /** Today's journal is long enough and saved: the first step of the morning. */
+    static boolean journalDone(Context c) {
+        return journalWords(st(c).getString("journalSaved_" + Clock.today(), "")) >= MORNING_WORDS;
     }
 
     static void markMorningDone(Context c) {

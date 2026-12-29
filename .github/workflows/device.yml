@@ -42,11 +42,13 @@ jobs:
           curl -sfL -o /tmp/apks/firefox.apk "https://archive.mozilla.org/pub/fenix/releases/$v/android/fenix-$v-android-x86_64/fenix-$v.multi.android-x86_64.apk" || echo "no Firefox apk"
           ls -la /tmp/apks/firefox.apk || true
 
-      - name: The release before this one
+      - name: The releases before this one
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           mkdir -p /tmp/apks/old && cd /tmp/apks/old
-          curl -sfL -o gate-v0.14.apk "https://github.com/${{ github.repository }}/releases/download/v0.14/Gate.apk" || echo "no old release"
+          for v in v0.14 v0.15; do
+            curl -sfL -o gate-$v.apk "https://github.com/${{ github.repository }}/releases/download/$v/Gate.apk" || rm -f gate-$v.apk
+          done
           ls -la
 
       - name: Boot the phone

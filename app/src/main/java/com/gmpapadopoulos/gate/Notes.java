@@ -29,6 +29,8 @@ import java.util.List;
 final class Notes {
 
     static final String PREF_SENT = "notesSentUpTo";
+    /** The last ones went to the Google Doc, not to Keep. */
+    static final String PREF_IN_DOC = "notesInDoc";
     private static final String DOCS_PKG = "com.google.android.apps.docs.editors.docs";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
@@ -268,7 +270,7 @@ final class Notes {
 
     private static void send(Activity a, List<Entry> fresh, Runnable onChange) {
         copy(a, format(fresh));
-        Rules.st(a).edit().putLong(PREF_SENT, newest(fresh)).apply();
+        Rules.st(a).edit().putLong(PREF_SENT, newest(fresh)).putBoolean(PREF_IN_DOC, true).apply();
         if (onChange != null) onChange.run();
         if (Config.docUrl(a).isEmpty()) {
             Toast.makeText(a, "Copied. Add the link to your doc in Gate settings to open it from here.",

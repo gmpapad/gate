@@ -55,7 +55,6 @@ public class MainActivity extends Activity {
     private TextView appsSummary;
     private Button notesBtn;
     private TextView osStatus;
-    private TextView adminStatus;
     private EditText sites;
     private EditText feedMin;
     private EditText waitSec;
@@ -69,6 +68,11 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Rules.init(this);
+        if (getIntent().hasCategory(Intent.CATEGORY_LAUNCHER)) { // Gate's icon opens its home
+            Ui.start(this, new Intent(this, HomeActivity.class));
+            finish();
+            return;
+        }
         closedRoot = closedScreen();
     }
 
@@ -209,12 +213,13 @@ public class MainActivity extends Activity {
 
         col.addView(Ui.header(this, "Rules"));
         rule(col, "Night lock, 03:00 to 07:00. 150 typed words open it early", "nightOn", () -> !Rules.nightActive(this));
-        rule(col, "Morning ritual: write 120 words, sit for 7 minutes", "morningOn", () -> !Rules.morningActive(this));
+        rule(col, "Morning ritual: write 120 words, then sit for 5 minutes", "morningOn", () -> !Rules.morningActive(this));
         rule(col, "Fast switching: 5 openings in 3 minutes start a 3 minute break", "loopOn", () -> !Locks.on(this, Locks.BREAK));
         rule(col, "Fast browsing: 10 new tabs or sites in a minute start the same break", "tabsOn", () -> !Locks.on(this, Locks.BREAK));
+        rule(col, "Close the recent apps view, which shows every chat and jumps back into it", "recentsOn", () -> true);
         rule(col, "Popups while you're in it", "nudgeOn", () -> true);
         rule(col, "Grey screen, 23:00 to 08:30", "grayOn", () -> true);
-        rule(col, "Quiet nights, 23:00 to 07:00: notifications stay silent, every call rings", "quietOn", () -> true);
+        rule(col, "Quiet nights, 23:00 to 07:00: notifications stay silent, calls ring", "quietOn", () -> true);
 
         col.addView(Ui.header(this, "Travel"));
         travel = new Switch(this);
@@ -250,14 +255,8 @@ public class MainActivity extends Activity {
         }
 
         col.addView(Ui.header(this, "Protection"));
-        adminStatus = note("");
-        col.addView(adminStatus);
-        Button admin = Ui.secondary(this, "Turn on uninstall protection");
-        admin.setOnClickListener(v -> Ui.start(this, new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, new ComponentName(this, AdminReceiver.class))
-                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Gate can't be uninstalled on impulse. You can switch this off in Settings.")));
-        col.addView(admin);
+        col.addView(note("Gate can't be uninstalled, stopped or paused, and its pages in Android's Settings stay "
+                + "closed. Removing it on purpose takes a day and starts in Health."));
         Button home = Ui.secondary(this, "Use Gate as my home screen");
         home.setOnClickListener(v -> Ui.start(this, new Intent(Settings.ACTION_HOME_SETTINGS)));
         col.addView(home);
@@ -370,9 +369,6 @@ public class MainActivity extends Activity {
         OsDay od = OsDay.today(this);
         osStatus.setText(!OsDay.allowed(this) ? "Calendar access is off."
                 : od != null ? "Today: " + od.outcome : "No [OS] event in the calendar for today.");
-        adminStatus.setText(getSystemService(DevicePolicyManager.class)
-                .isAdminActive(new ComponentName(this, AdminReceiver.class))
-                ? "Uninstall protection is on." : "Uninstall protection is off.");
         refreshWeek();
         refreshSiteTime();
     }

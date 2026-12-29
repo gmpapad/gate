@@ -9,6 +9,13 @@ import android.widget.TextView;
 
 public class MainActivity extends Activity {
     private MediaSession session;
+    private TextView text;
+
+    @Override
+    protected void onResume() {
+        super.onResume(); // Keep's list of notes
+        text.setText("INSIDE " + getPackageName() + "\n" + getSharedPreferences("notes", 0).getString("all", ""));
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -17,6 +24,7 @@ public class MainActivity extends Activity {
         t.setText("INSIDE " + getPackageName());
         t.setTextSize(28);
         t.setPadding(60, 400, 60, 60);
+        text = t;
         setContentView(t);
         if (getIntent().getBooleanExtra("play", false)) {
             session = new MediaSession(getApplicationContext(), "fake");

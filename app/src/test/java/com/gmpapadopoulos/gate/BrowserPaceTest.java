@@ -104,6 +104,17 @@ public class BrowserPaceTest {
     }
 
     @Test
+    public void goingBackToTheSearchResultsIsNotOpeningThem() {
+        TabPace p = new TabPace();
+        p.see("google.com", 1, 0);
+        assertEquals(1, p.see("a.com", 1, 5_000));
+        assertEquals(0, p.see("google.com", 1, 10_000));
+        assertEquals(2, p.see("b.com", 1, 15_000));
+        assertEquals(0, p.see("google.com", 1, 20_000));
+        assertEquals(3, p.see("c.com", 1, 25_000));
+    }
+
+    @Test
     public void popupsAreDueAtLongStretchesOnly() {
         assertTrue(Nudge.due(true, 10));
         assertTrue(Nudge.due(true, 25));

@@ -208,7 +208,7 @@ public class GateActivity extends Activity {
             // Gate now takes the browser off this page: back, or a new tab if that isn't enough.
             GateService.leavingKey = "site:" + site;
             GateService.leavingAt = SystemClock.uptimeMillis();
-        } else {
+        } else if (TIME_UP.equals(kind) || GateService.instance == null || !GateService.instance.goBackTo(pkg)) {
             Ui.home(this);
         }
         finish();

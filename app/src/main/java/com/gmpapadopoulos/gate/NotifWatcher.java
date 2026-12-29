@@ -30,6 +30,8 @@ public class NotifWatcher extends NotificationListenerService {
         boolean group;
         boolean call;
         int count = 1;
+        /** When the newest message in it was sent, 0 when the notification doesn't say. */
+        long newest;
     }
 
     static boolean callActive(String pkg) {
@@ -55,7 +57,7 @@ public class NotifWatcher extends NotificationListenerService {
     }
 
     private static boolean matters(Conv c, Config.Snapshot s) {
-        return !c.call && (!c.group && s.isPerson(c.title) || c.count >= s.threshold);
+        return !c.call && !c.group && (s.isPerson(c.title) || c.count >= s.threshold); // a busy group isn't someone
     }
 
     @Override
@@ -114,10 +116,10 @@ public class NotifWatcher extends NotificationListenerService {
         if (n == null) return null;
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
         Conv c = new Conv();
-        c.call = Notification.CATEGORY_CALL.equals(n.category);
-        if (!c.call && (n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0) {
-            return null;
-        }
+        boolean ongoing = (n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0;
+        c.call = ongoing && Notification.CATEGORY_CALL.equals(n.category);
+        // Ongoing without a call is a backup or a web session. A call that isn't ongoing was missed.
+        if (!c.call && (ongoing || Notification.CATEGORY_CALL.equals(n.category))) return null;
         Bundle e = n.extras != null ? n.extras : new Bundle();
         CharSequence conv = e.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE);
         CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE);
@@ -126,6 +128,9 @@ public class NotifWatcher extends NotificationListenerService {
         c.group = e.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false);
 
         Parcelable[] msgs = e.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (msgs != null) {
+            for (Parcelable m : msgs) if (m instanceof Bundle) c.newest = Math.max(c.newest, ((Bundle) m).getLong("time"));
+        }
         int count = (msgs != null && msgs.length > 0) ? msgs.length : 1;
         count = Math.max(count, parse(conv));
         count = Math.max(count, parse(title));
@@ -170,6 +175,8 @@ public class NotifWatcher extends NotificationListenerService {
                 for (StatusBarNotification sbn : w.getActiveNotifications()) {
                     if (!pkg.equals(sbn.getPackageName()) || sbn.getPostTime() <= read) continue;
                     Conv c = read(sbn);
+                    // WhatsApp shows old unread chats again whenever a new message comes in anywhere.
+                    if (c != null && c.newest > 0 && c.newest <= read) continue;
                     if (c != null && matters(c, s)) {
                         return s.isPerson(c.title) ? c.title + " wrote" : c.count + " messages in one chat";
                     }

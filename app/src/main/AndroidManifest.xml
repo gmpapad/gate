@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <!-- Only to say that Gate has been switched off. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Opens Android's own uninstall question when you remove Gate on purpose. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Optional. Lets Gate switch itself back on. Granted once with adb. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
@@ -35,6 +39,9 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -56,11 +63,17 @@
 
         <activity
             android:name=".AppsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:exported="false"
             android:label="Apps behind the gate" />
 
         <activity
             android:name=".GateActivity"
+            android:configChanges="uiMode|fontScale|density|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -70,6 +83,9 @@
 
         <activity
             android:name=".HomeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:clearTaskOnLaunch="true"
             android:excludeFromRecents="true"
             android:exported="true"
@@ -86,6 +102,9 @@
 
         <activity
             android:name=".NightActivity"
+            android:configChanges="uiMode|fontScale|density|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -95,6 +114,9 @@
 
         <activity
             android:name=".MorningActivity"
+            android:configChanges="uiMode|fontScale|density|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -104,6 +126,9 @@
 
         <activity
             android:name=".CooldownActivity"
+            android:configChanges="uiMode|fontScale|density|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
@@ -112,6 +137,9 @@
 
         <activity
             android:name=".HealthActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:screenOrientation="portrait"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi"
             android:exported="false"
             android:theme="@style/GateTheme" />
 

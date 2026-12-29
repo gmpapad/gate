@@ -1,6 +1,8 @@
 package com.gmpapadopoulos.gate;
 
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * How fast you go through pages in the browser. A new tab counts, and so does a jump to a different
@@ -16,6 +18,7 @@ final class TabPace {
     private static final long REDIRECT_MS = 2_000;
 
     private final ArrayDeque<Long> times = new ArrayDeque<>();
+    private final Map<String, Long> hosts = new HashMap<>();
     private int lastTabs = -1;
     private String lastHost;
     private long lastHostAt = Long.MIN_VALUE / 2;
@@ -39,13 +42,20 @@ final class TabPace {
             boolean loadsNewTab = now - newTabAt < NEW_TAB_LOAD_MS;
             boolean redirect = now - lastHostAt < REDIRECT_MS;
             if (loadsNewTab) newTabAt = Long.MIN_VALUE / 2;
-            else if (!first && !redirect) fresh++;
+            else if (!first && !redirect && !recent(host, now)) fresh++;
+            hosts.put(host, now);
             lastHost = host;
             lastHostAt = now;
         }
         for (int i = 0; i < fresh; i++) times.addLast(now);
         while (!times.isEmpty() && now - times.peekFirst() >= WINDOW_MS) times.removeFirst();
         return fresh > 0 ? times.size() : 0;
+    }
+
+    /** Going back to the search results isn't opening something new. */
+    private boolean recent(String host, long now) {
+        hosts.values().removeIf(t -> now - t >= WINDOW_MS);
+        return hosts.containsKey(host);
     }
 
     /** Switched between normal and private tabs: the next number is a different count. */

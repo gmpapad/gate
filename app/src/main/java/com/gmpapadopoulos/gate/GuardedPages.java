@@ -5,57 +5,115 @@ import android.content.res.Resources;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
-/** Recognises the pages of Android's Settings where Gate itself could be switched off or removed. */
+/**
+ * Recognises the pages of Android where Gate itself could be switched off or removed. It compares
+ * with Android's own words, read from its Settings app, so it works in any language. A page only
+ * counts when it is Gate's: lists with Gate in them and other apps' pages stay open.
+ */
 final class GuardedPages {
 
-    static final Set<String> HOSTS = new HashSet<>(Arrays.asList(
-            "com.android.settings", "com.google.android.packageinstaller", "com.android.packageinstaller",
-            "com.google.android.permissioncontroller"));
+    enum Page { APP, ACCESSIBILITY, ADMIN, NOTIFICATIONS, MODES, UNINSTALL }
 
-    private static String forceStop;
+    private static final String SETTINGS = "com.android.settings";
+    private static final Set<String> INSTALLERS = new HashSet<>(Arrays.asList(
+            "com.google.android.packageinstaller", "com.android.packageinstaller"));
 
-    /** The words on App info's own button, in the phone's language. */
-    private static String forceStop(Context c) {
-        if (forceStop != null) return forceStop;
-        String s = "Force stop";
+    static final Set<String> HOSTS = new HashSet<>(Arrays.asList(SETTINGS,
+            "com.google.android.packageinstaller", "com.android.packageinstaller"));
+
+    private static final Map<String, String> words = new HashMap<>();
+
+    /** One of Android's own texts with Gate's name filled in, or null when this version hasn't got it. */
+    private static String word(Context c, String pkg, String name) {
+        String key = pkg + "/" + name + "/" + Locale.getDefault();
+        if (words.containsKey(key)) return words.get(key);
+        String s = null;
         try {
-            Resources r = c.getPackageManager().getResourcesForApplication("com.android.settings");
-            int id = r.getIdentifier("force_stop", "string", "com.android.settings");
-            if (id != 0) s = r.getString(id);
+            Resources r = c.getPackageManager().getResourcesForApplication(pkg);
+            int id = r.getIdentifier(name, "string", pkg);
+            if (id != 0) s = r.getString(id, "Gate");
         } catch (Throwable t) {
-            Diag.e(c, "read a word from Settings", t);
+            Diag.log(c, "No text " + name + " in " + pkg);
         }
-        return forceStop = s;
+        words.put(key, s);
+        return s;
     }
 
-    /**
-     * True on Gate's own page (App info, its accessibility or notification switch, uninstall), false
-     * in a list where Gate is one row among others.
-     */
-    static boolean showing(Context c, AccessibilityNodeInfo root) {
-        if (root == null || root.getPackageName() == null || !HOSTS.contains(root.getPackageName().toString())) {
-            return false;
+    /** What the window says, gathered in one walk. */
+    private static final class Seen {
+        final Set<String> texts = new HashSet<>();
+        /** Gate's name with a view name that only a page's own heading has. */
+        boolean heading;
+        boolean admin;
+
+        boolean says(String s) {
+            return s != null && texts.contains(norm(s));
         }
-        boolean[] named = {false};
-        AccessibilityNodeInfo heading = Nodes.find(root, 400, n -> {
-            if (Nodes.says(n, "Gate")) named[0] = true;
-            return isHeading(n.getViewIdResourceName(), n.getText(), n.getContentDescription());
+    }
+
+    private static String norm(CharSequence cs) {
+        return cs.toString().trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** Which of Gate's pages is showing, or null. cls is the activity Android last reported there. */
+    static Page showing(Context c, AccessibilityNodeInfo root, String cls) {
+        if (root == null || root.getPackageName() == null) return null;
+        String pkg = root.getPackageName().toString();
+        if (!HOSTS.contains(pkg)) return null;
+        Seen seen = new Seen();
+        Nodes.find(root, 500, n -> {
+            if (n.getText() != null) seen.texts.add(norm(n.getText()));
+            if (n.getContentDescription() != null) seen.texts.add(norm(n.getContentDescription()));
+            String id = n.getViewIdResourceName();
+            if (isHeading(id, n.getText(), n.getContentDescription())) {
+                seen.heading = true;
+                if (id.endsWith("/admin_name")) seen.admin = true;
+            }
+            return false;
         });
-        if (heading != null) return true;
-        // App info is built with Compose: no names, but a page with "Gate" and "Force stop" is its page.
-        return named[0] && Nodes.find(root, 400, n -> Nodes.says(n, forceStop(c))) != null;
+        boolean named = seen.says("Gate");
+        if (INSTALLERS.contains(pkg)) {
+            // Installing an update of Gate shows its name here too, and must always work.
+            boolean uninstall = cls.toLowerCase(Locale.ROOT).contains("uninstall")
+                    || seen.says(word(c, pkg, "uninstall_application_text"));
+            return named && uninstall ? Page.UNINSTALL : null;
+        }
+        if (seen.admin || seen.heading && cls.endsWith("DeviceAdminAdd")) return Page.ADMIN;
+        if (seen.says(word(c, SETTINGS, "accessibility_service_primary_switch_title"))
+                || seen.says(word(c, SETTINGS, "accessibility_shortcut_title"))
+                || seen.says(word(c, SETTINGS, "disable_service_title"))
+                || seen.says("Use Gate")) return Page.ACCESSIBILITY;
+        if (named && seen.says(word(c, SETTINGS, "notification_access_detail_switch"))) return Page.NOTIFICATIONS;
+        if (named && (seen.says(word(c, SETTINGS, "zen_modes_access_detail_switch"))
+                || seen.says(word(c, SETTINGS, "zen_access_detail_switch")))) return Page.MODES;
+        // App info is built with Compose and has no view names, but only it has "Force stop".
+        if (named && seen.says(word(c, SETTINGS, "force_stop")) || seen.heading) return Page.APP;
+        return null;
     }
 
     static boolean isHeading(String id, CharSequence text, CharSequence desc) {
         String t = text == null ? "" : text.toString().trim();
         String d = desc == null ? "" : desc.toString().trim();
-        if (t.equals("Use Gate") || d.equals("Use Gate")) return true;
         if (!t.equals("Gate") && !d.equals("Gate")) return false;
         // Rows of a list use Android's own "title" or no name at all. A heading has a name of its own.
         return id != null && !id.equals("android:id/title");
+    }
+
+    /** Pages that must stay open because the thing they switch on is off. */
+    static boolean needed(Context c, Page p) {
+        switch (p) {
+            case ADMIN: return !Setup.admin(c);
+            case NOTIFICATIONS: return !Setup.notifications(c);
+            case MODES: return !Modes.allowed(c);
+            case ACCESSIBILITY: return !Setup.service(c);
+            default: return false;
+        }
     }
 
     private GuardedPages() {}

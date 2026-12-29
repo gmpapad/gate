@@ -120,6 +120,15 @@ final class Ui {
         return e;
     }
 
+    /** For real writing: capitals, suggestions and corrections. Other fields hold names and addresses. */
+    static EditText prose(EditText e) {
+        int lines = e.getMinLines();
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        if (lines > 0) e.setMinLines(lines);
+        return e;
+    }
+
     static LinearLayout.LayoutParams lp(Context c, int topDp) {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

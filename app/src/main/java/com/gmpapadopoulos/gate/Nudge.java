@@ -89,8 +89,8 @@ final class Nudge {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            lp.y = Ui.dp(svc, 96);
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; // never over the keyboard
+            lp.y = Ui.dp(svc, 56);
             svc.getSystemService(WindowManager.class).addView(col, lp);
             card = col;
             GateLog.add(svc, GateLog.NUDGE, target, title, 0);

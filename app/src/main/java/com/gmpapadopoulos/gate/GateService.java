@@ -18,6 +18,7 @@ import android.os.SystemClock;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
 import java.time.format.DateTimeFormatter;
@@ -100,6 +101,8 @@ public class GateService extends AccessibilityService {
     private final Map<String, Long> talkingUntil = new HashMap<>();
     private boolean sinceBasic;
     private boolean sinceHome;
+    /** The app you came from, without going through the home screen. */
+    private String before;
 
     /** The gated site Gate is holding a screen over, or null. */
     private String blockedSite;
@@ -118,9 +121,15 @@ public class GateService extends AccessibilityService {
     private long screenOffAt;
     private long lookedAt;
     private int unseen;
+    private String besidePkg;
+    private long besideAt;
     private long recentsCheckedAt;
     private long recentsClosedAt;
     private long guardCheckedAt;
+    private long guardClosedAt;
+    private int guardCloses;
+    /** The last screen Android reported in its Settings or its installer. */
+    private String guardedCls = "";
 
     private Intent screen;
     private String screenKey;
@@ -179,6 +188,7 @@ public class GateService extends AccessibilityService {
             registerReceiver(watcher, p, RECEIVER_NOT_EXPORTED);
             RepairReceiver.arm(this);
             Keeper.watch(this);
+            Keeper.repair(this);
             // An app that is already open is judged too, but it isn't a new opening.
             handler.postDelayed(() -> safely("first look", () -> look(false)), 400);
             restartTicks();
@@ -270,6 +280,7 @@ public class GateService extends AccessibilityService {
                 return;
             }
             countTime();
+            Sit.note(this);
             look(true);
             checkBrowser(); // a still page sends no events
             if (fg != null && GuardedPages.HOSTS.contains(fg)) guardSettings();
@@ -312,7 +323,11 @@ public class GateService extends AccessibilityService {
             closeRecents();
             return;
         }
-        if (GuardedPages.HOSTS.contains(pkg)) guardSettings();
+        if (GuardedPages.HOSTS.contains(pkg)) {
+            String c = window && ev.getClassName() != null ? ev.getClassName().toString() : "";
+            if (!c.isEmpty() && !c.startsWith("android.")) guardedCls = c;
+            guardSettings();
+        }
 
         if (window && !Config.PASS_THROUGH.contains(pkg)) {
             String cls = ev.getClassName() == null ? "" : ev.getClassName().toString();
@@ -377,6 +392,35 @@ public class GateService extends AccessibilityService {
         } else if (!top.equals(getPackageName())) {
             enforce(judge(fg), 0, false);
         }
+        beside(top);
+    }
+
+    /** Split screen: the half you aren't touching counts too. */
+    private void beside(String top) {
+        if (top.equals(getPackageName())) return;
+        for (AccessibilityWindowInfo w : getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION || w.isActive()
+                    || w.isInPictureInPictureMode()) continue;
+            AccessibilityNodeInfo root = w.getRoot();
+            if (root == null || root.getPackageName() == null || !root.isVisibleToUser()) continue;
+            String pkg = root.getPackageName().toString();
+            if (pkg.equals(top) || pkg.equals(getPackageName()) || Config.PASS_THROUGH.contains(pkg)
+                    || App.screenUp || judge(pkg) == Policy.Act.ALLOW) continue;
+            // An app sliding out of view looks the same for a moment. Only what stays is split screen.
+            long now = SystemClock.uptimeMillis();
+            boolean stayed = pkg.equals(besidePkg) && now - besideAt > 1_500 && now - besideAt < 15_000;
+            if (!stayed) {
+                if (!pkg.equals(besidePkg) || now - besideAt >= 15_000) besideAt = now;
+                besidePkg = pkg;
+                lookSoon(1_700);
+                return;
+            }
+            besidePkg = null;
+            Diag.log(this, "Closed split screen because of " + pkg);
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            return;
+        }
+        besidePkg = null;
     }
 
     /** An app came to the front, or another screen of the same app did. */
@@ -391,6 +435,8 @@ public class GateService extends AccessibilityService {
         fg = pkg;
         fgCls = cls;
         blocked = false;
+        if (Config.meditation(pkg)) Sit.run(this);
+        else if (!pkg.equals(getPackageName())) Sit.pause(this);
         if (pkg.equals(getPackageName())) { // Gate's own screen, the site behind it stays noted
             if (HomeActivity.showing) sinceHome = true;
             return;
@@ -411,6 +457,8 @@ public class GateService extends AccessibilityService {
         String was = fg;
         if (was == null || was.isEmpty() || was.equals(getPackageName())) return;
         long now = SystemClock.elapsedRealtime();
+        if (Apps.isHome(this, was)) before = null;
+        else if (!blocked && blockedSite == null) before = was;
         String feed = openFeed();
         if (feed != null) maybePlaying.put(feed, was);
         if (Config.get(this).mode(was) == Config.PEOPLE) {
@@ -435,8 +483,13 @@ public class GateService extends AccessibilityService {
         Policy.In i = new Policy.In();
         i.system = Apps.system(this, pkg);
         if (i.system) return Policy.Act.ALLOW;
-        i.nightSafe = Apps.basic(this, pkg);
+        // A meeting link has to open before there is a call to recognise.
+        i.nightSafe = Apps.basic(this, pkg) || Config.CALLS.contains(pkg);
         i.daySafe = i.nightSafe || Config.NEVER_GATE.contains(pkg);
+        if (Config.meditation(pkg)) { // open like the basics, but in the morning only after writing
+            i.nightSafe = true;
+            i.daySafe = !Rules.morningActive(this) || Rules.journalDone(this);
+        }
         i.mode = Config.NEVER_GATE.contains(pkg) ? Config.OFF : s.mode(pkg);
         i.inCall = inCall(pkg);
         i.emergency = Locks.on(this, Locks.EMERGENCY);
@@ -539,6 +592,18 @@ public class GateService extends AccessibilityService {
             Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
             if (i != null) Ui.start(this, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }), 900);
+    }
+
+    /** "Back to what I was doing": the app you came from, if that is a place to go back to. */
+    boolean goBackTo(String from) {
+        String pkg = before;
+        if (pkg == null || pkg.equals(from) || Config.get(this).mode(pkg) == Config.WAIT
+                || judge(pkg) != Policy.Act.ALLOW) return false;
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) return false;
+        arrivingPkg = pkg;
+        arrivingAt = SystemClock.elapsedRealtime();
+        return Ui.start(this, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     // ---- Acting on it
@@ -941,14 +1006,14 @@ public class GateService extends AccessibilityService {
     }
 
     private void closeRecents() {
-        if (Locks.on(this, Locks.EMERGENCY)) return;
+        if (Locks.on(this, Locks.EMERGENCY) || !Config.flag(this, "recentsOn")) return;
         long now = SystemClock.uptimeMillis();
         if (now - recentsClosedAt < 700) return;
         recentsClosedAt = now;
         performGlobalAction(GLOBAL_ACTION_HOME);
     }
 
-    /** While Gate's settings are closed, its switches in Android's Settings are too. */
+    /** Gate's own pages in Android's Settings, and Android's question whether to uninstall it. */
     private void guardSettings() {
         long now = SystemClock.uptimeMillis();
         handler.removeCallbacks(guardTask);
@@ -957,21 +1022,30 @@ public class GateService extends AccessibilityService {
             return;
         }
         guardCheckedAt = now;
-        // Something Gate needs is missing: then these are the pages where you switch it on.
-        if (!Rules.settingsClosed(this) || !Setup.missing(this).isEmpty()) return;
-        if (!GuardedPages.showing(this, getRootInActiveWindow())) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !GuardedPages.HOSTS.contains(String.valueOf(root.getPackageName()))) return;
+        if (!Keeper.protecting(this)) return;
+        GuardedPages.Page page = GuardedPages.showing(this, root, guardedCls);
+        if (page == null || GuardedPages.needed(this, page)) return;
         guardCheckedAt = now + 700; // give the page time to go
-        Diag.log(this, "Closed Gate's page in Settings");
-        performGlobalAction(GLOBAL_ACTION_BACK);
-        Toast.makeText(this, "Gate's switches are closed right now. Ask for them in Gate's settings.",
+        guardCloses = now - guardClosedAt < 6_000 ? guardCloses + 1 : 1;
+        guardClosedAt = now;
+        Diag.log(this, "Closed Gate's page in Settings: " + page);
+        performGlobalAction(guardCloses > 2 ? GLOBAL_ACTION_HOME : GLOBAL_ACTION_BACK);
+        Toast.makeText(this, "Gate is protected. To remove it on purpose: Gate, Health, Remove Gate.",
                 Toast.LENGTH_LONG).show();
     }
 
-    /** While a note is on its way to Keep: look for its Save button. Nothing else in Keep is read. */
+    /** Keep's own share screen is in front, not its list of notes. */
+    boolean inShareScreen() {
+        return KeepLink.PKG.equals(fg) && fgCls.toLowerCase(Locale.ROOT).contains("share");
+    }
+
+    /** While a note is on its way to Keep. At any other time Gate doesn't read Keep. */
     void watchKeep() {
         handler.removeCallbacks(keepTask);
         safely("save in Keep", () -> {
-            if (!KeepLink.advance(this, getRootInActiveWindow())) handler.postDelayed(keepTask, 400);
+            if (!KeepLink.advance(this)) handler.postDelayed(keepTask, 400);
         });
     }
 }

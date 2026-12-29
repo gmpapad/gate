@@ -1,6 +1,7 @@
 package com.gmpapadopoulos.gate;
 
 import android.app.NotificationManager;
+import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -20,7 +21,7 @@ final class Setup {
         Item(String what, String button, Intent fix) {
             this.what = what;
             this.button = button;
-            this.fix = fix.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            this.fix = fix;
         }
     }
 
@@ -33,6 +34,18 @@ final class Setup {
     static boolean notifications(Context c) {
         return c.getSystemService(NotificationManager.class)
                 .isNotificationListenerAccessGranted(new ComponentName(c, NotifWatcher.class));
+    }
+
+    static boolean admin(Context c) {
+        return c.getSystemService(DevicePolicyManager.class).isAdminActive(new ComponentName(c, AdminReceiver.class));
+    }
+
+    /** Must be started without a new task, or Android closes the page again at once. */
+    static Intent adminPage(Context c) {
+        return new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, new ComponentName(c, AdminReceiver.class))
+                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Android then refuses to uninstall, stop or "
+                        + "clear Gate. To remove it on purpose, ask in Gate a day ahead.");
     }
 
     static List<Item> missing(Context c) {
@@ -53,6 +66,9 @@ final class Setup {
         if (!Modes.allowed(c)) {
             l.add(new Item("The grey screen and the quiet hours can't work yet.",
                     "Allow Do Not Disturb access", new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)));
+        }
+        if (!admin(c)) {
+            l.add(new Item("Gate can still be uninstalled in two taps.", "Turn on uninstall protection", adminPage(c)));
         }
         return l;
     }

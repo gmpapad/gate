@@ -63,7 +63,7 @@ public class CooldownActivity extends Activity {
         col.addView(Ui.text(this, "What were you trying to get away from? Only if you want to.",
                 14, false, true), Ui.lp(this, 16));
         String typed = note == null ? "" : note.getText().toString();
-        note = Ui.field(this, "Studying, a message, being tired...", false, false);
+        note = Ui.prose(Ui.field(this, "Studying, a message, being tired...", false, false));
         note.setText(typed);
         col.addView(note);
         Button save = Ui.secondary(this, "Save note");
@@ -109,7 +109,9 @@ public class CooldownActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(tick);
-        keep(); // whatever is typed isn't lost by leaving
+        if (keep()) { // whatever is typed isn't lost by leaving
+            Toast.makeText(this, "Your note is in Gate. Keep gets it with the next one.", Toast.LENGTH_LONG).show();
+        }
         super.onPause();
     }
 

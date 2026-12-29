@@ -151,6 +151,21 @@ def set_time(hhmm, day="2026-12-28"):
     time.sleep(1)
 
 
+def edit_state(**longs):
+    """Changes numbers in Gate's saved state while it isn't running."""
+    x = sh(f"run-as {GATE} cat shared_prefs/state.xml")
+    service(False)
+    sh(f"am force-stop {GATE}")
+    for k, v in longs.items():
+        x = re.sub(rf'<long name="{k}"[^>]*>', "", x).replace("</map>", f'<long name="{k}" value="{v}" /></map>')
+    subprocess.run(["adb", "shell", f"run-as {GATE} sh -c 'cat > shared_prefs/state.xml'"], input=x, text=True)
+    service(True)
+
+
+def is_admin():
+    return f"{GATE}/" in sh("dumpsys device_policy | grep -A30 'Enabled Device Admins'")
+
+
 def service(on=True):
     sh(f"settings put secure enabled_accessibility_services '{A11Y if on else ''}'")
     sh(f"settings put secure accessibility_enabled {1 if on else 0}")
@@ -159,15 +174,17 @@ def service(on=True):
         time.sleep(1.5)
 
 
-def fresh(time_="14:00", morning_done=True, **cfg):
+def fresh(time_="14:00", morning_done=True, admin=True, **cfg):
     """Clean Gate state, service running, home screen showing."""
     # Android restarts Gate at once while it may read notifications, and Gate would then write its
     # old state over the new one.
     sh(f"cmd notification disallow_listener {GATE}/{GATE}.NotifWatcher")
     service(False)
     sh(f"am force-stop {GATE}")
-    for p in ("com.whatsapp", "com.instagram.android", "fr.vinted", "com.google.android.keep", "com.example.bank"):
+    for p in ("com.whatsapp", "com.instagram.android", "fr.vinted", "com.google.android.keep", "com.example.bank",
+              "com.getsomeheadspace.android", "com.android.settings"):
         sh(f"am force-stop {p}")
+    sh("run-as com.google.android.keep rm -f shared_prefs/notes.xml; settings delete global fake_keep")
     set_time(time_)
     day = sh("date +%Y-%m-%d")
     boot = sh("settings get global boot_count")
@@ -178,6 +195,9 @@ def fresh(time_="14:00", morning_done=True, **cfg):
     for k in list(state):
         if k.startswith("lk_dur_"):
             st += f'<int name="lk_boot_{k[7:]}" value="{boot}" />'
+    if not state.get("unarmed"):
+        st += '<boolean name="armed" value="true" /><boolean name="askedNotes" value="true" />'
+    state = {k: v for k, v in state.items() if k != "unarmed"}
     if morning_done:
         st += f'<string name="morningDone">{day}</string>'
     for k, v in state.items():
@@ -198,6 +218,8 @@ def fresh(time_="14:00", morning_done=True, **cfg):
     home()
     sh(f"cmd notification allow_listener {GATE}/{GATE}.NotifWatcher")
     service(True)
+    if admin:
+        sh(f"dpm set-active-admin --user 0 {GATE}/.AdminReceiver")
     adb("logcat", "-c")
 
 

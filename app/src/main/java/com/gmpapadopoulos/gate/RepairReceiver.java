@@ -43,7 +43,7 @@ public class RepairReceiver extends BroadcastReceiver {
             long in = minutesToNext(Clock.minuteOfDay()) * 60_000L;
             long focus = Locks.left(c, Locks.FOCUS);
             if (focus > 0) in = Math.min(in, focus + 1000);
-            if (Keeper.able(c) && Rules.settingsClosed(c)) in = Math.min(in, 10 * 60_000L);
+            if (Keeper.able(c) && Keeper.protecting(c)) in = Math.min(in, 30 * 60_000L);
             am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
                     SystemClock.elapsedRealtime() + in, pi);
         } catch (Throwable t) {

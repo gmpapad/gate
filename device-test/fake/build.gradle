@@ -11,6 +11,7 @@ android {
         instagram { applicationId 'com.instagram.android'; manifestPlaceholders = [label: 'FakeInstagram'] }
         vinted { applicationId 'fr.vinted'; manifestPlaceholders = [label: 'FakeVinted'] }
         keep { applicationId 'com.google.android.keep'; manifestPlaceholders = [label: 'FakeKeep'] }
+        headspace { applicationId 'com.getsomeheadspace.android'; manifestPlaceholders = [label: 'FakeHeadspace'] }
         bank { applicationId 'com.example.bank'; manifestPlaceholders = [label: 'FakeBank'] }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

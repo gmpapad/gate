@@ -1,10 +1,8 @@
 package com.gmpapadopoulos.gate;
 
 import android.app.Activity;
-import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
-import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -42,6 +40,8 @@ public class HealthActivity extends Activity {
     private Button exitBtn;
     private Button exitGo;
     private EditText exitWord;
+    private Button removeBtn;
+    private Button keepBtn;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -89,6 +89,23 @@ public class HealthActivity extends Activity {
             refreshAll();
         });
         col.addView(exitGo);
+
+        col.addView(Ui.header(this, "Remove Gate"));
+        col.addView(Ui.text(this, "Asking takes 24 hours. After that you have 30 minutes to remove Gate or to change "
+                + "its switches in Android. Closing this screen doesn't stop the wait.", 14, false, true));
+        removeBtn = Ui.secondary(this, "");
+        removeBtn.setOnClickListener(v -> {
+            if (Keeper.removalOpen(this)) Keeper.remove(this);
+            else Keeper.askRemoval(this);
+            refreshRemoval();
+        });
+        col.addView(removeBtn);
+        keepBtn = Ui.secondary(this, "I changed my mind, keep Gate");
+        keepBtn.setOnClickListener(v -> {
+            Locks.clear(this, Locks.REMOVAL);
+            refreshRemoval();
+        });
+        col.addView(keepBtn);
 
         col.addView(Ui.header(this, "What Gate sees in your messages"));
         seen = Ui.text(this, "", 13, false, false);
@@ -161,6 +178,15 @@ public class HealthActivity extends Activity {
         }
     }
 
+    private void refreshRemoval() {
+        long in = Rules.minutes(Keeper.removalOpensIn(this));
+        boolean open = Keeper.removalOpen(this);
+        removeBtn.setEnabled(open || in == 0);
+        removeBtn.setText(open ? "Remove Gate now" : in == 0 ? "Ask to remove Gate"
+                : "Possible in " + (in >= 60 ? in / 60 + " h " : "") + in % 60 + " min, for 30 minutes");
+        keepBtn.setVisibility(open || in > 0 ? View.VISIBLE : View.GONE);
+    }
+
     // ---- What works
 
     private void refreshAll() {
@@ -174,6 +200,7 @@ public class HealthActivity extends Activity {
         seen.setText(NotifWatcher.describe(this, false));
         refreshName();
         refreshExit();
+        refreshRemoval();
         List<String> lines = Diag.tail(this, 30);
         diag.setText(lines.isEmpty() ? "Nothing yet." : String.join("\n", lines));
     }
@@ -204,10 +231,13 @@ public class HealthActivity extends Activity {
         line(sb, "Grey and quiet allowed", Modes.allowed(this) ? "yes" : "NO");
         line(sb, "Grey now", state(Modes.GREY.on(this), Rules.greyWanted(this)));
         line(sb, "Quiet now", state(Modes.QUIET.on(this), Rules.quietWanted(this)));
-        line(sb, "Google Keep", KeepLink.installed(this) ? "yes" : "not installed");
+        line(sb, "Google Keep", KeepLink.state(this));
         line(sb, "Calendar for Michalis OS", OsDay.allowed(this) ? "yes" : "no");
-        line(sb, "Uninstall protection", getSystemService(DevicePolicyManager.class)
-                .isAdminActive(new ComponentName(this, AdminReceiver.class)) ? "on" : "off");
+        line(sb, "Uninstall protection", Setup.admin(this) ? "on" : "OFF");
+        line(sb, "Gate's pages in Settings", Keeper.removalOpen(this) ? "open, as you asked"
+                : Keeper.protecting(this) ? "closed" : "open until everything is set up");
+        line(sb, "Calls", Modes.allCallsRing(this) ? "all ring"
+                : "only some ring, because another mode on your phone, like Bedtime, is stricter");
         line(sb, "Switches itself back on", Keeper.able(this) ? "yes" : "no, needs the one-time computer step");
         sb.append('\n');
         String shut = Rules.feedShut(this);

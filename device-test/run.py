@@ -10,6 +10,7 @@ print("Android", sh("getprop ro.build.version.release"), "API", API, lib.W, lib.
 IG, WA, KEEP, BANK, VINTED = ("com.instagram.android", "com.whatsapp", "com.google.android.keep",
                               "com.example.bank", "fr.vinted")
 FF = "org.mozilla.firefox"
+HEAD = "com.getsomeheadspace.android"
 CALL = f"{FAKE}.VoipActivity"
 PKGS = sh("pm list packages")
 DIALER = "com.google.android.dialer" if "com.google.android.dialer" in PKGS else "com.android.dialer"
@@ -32,6 +33,48 @@ def dump(pkg):
     for n in screen():
         if n["p"] == pkg:
             print("     ", {k: n[k] for k in ("t", "d", "i", "c") if k in n})
+
+
+# ---- Uninstall protection comes first: once it is on, only Gate itself can take it off
+
+PAGES = {
+    "App info": f"am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:{GATE}",
+    "Accessibility": f"am start -a android.settings.ACCESSIBILITY_DETAILS_SETTINGS --es android.intent.extra.COMPONENT_NAME {A11Y}",
+    "Do Not Disturb access": f"am start -a android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS -d package:{GATE}",
+    "Notification access": f"am start -a android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS --es android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME {GATE}/{GATE}.NotifWatcher",
+}
+
+
+ADMINS = "am start -n 'com.android.settings/.Settings\$DeviceAdminSettingsActivity'"
+PAGES["Uninstall"] = f"am start -a android.intent.action.DELETE -d package:{GATE}"
+HOSTS = ("com.android.settings", "com.google.android.packageinstaller", "com.android.packageinstaller")
+
+
+@test("Uninstall protection: one button, and only then Gate's pages close")
+def _():
+    fresh("14:00", admin=False, state={"unarmed": True})
+    if is_admin():
+        print("   already an admin, can't test the button here")
+        return
+    for name in ("App info", "Accessibility"):
+        sh("am force-stop com.android.settings")
+        sh(PAGES[name])
+        time.sleep(4)
+        assert top()[0] == "com.android.settings", f"{name} closed before everything is set up: {top()}"
+    home()
+    launch(GATE, cls=".HomeActivity")
+    until(lambda: find("Turn on uninstall protection"), 8, 1, "the button")
+    shot("admin-button")
+    tap("Turn on uninstall protection")
+    until(lambda: "DeviceAdminAdd" in top()[1], 8, 0.5, "Android's page")
+    time.sleep(3)
+    shot("admin-page")
+    assert "DeviceAdminAdd" in top()[1], f"Gate closed the page it needs: {top()}"
+    tap("Activate this device admin app")
+    until(is_admin, 8, 1, "Gate is an admin")
+    until(lambda: "HomeActivity" in top()[1], 8, 0.5, "back home")
+    until(lambda: not find("Turn on uninstall protection"), 8, 1, "nothing missing any more")
+    assert "From now on" in diag(), diag()
 
 
 # ---- Feeds
@@ -326,12 +369,9 @@ def _():
     covered("GateActivity", "shut from 23:00")
 
 
-@test("Morning ritual: journal, Keep, timer, then the phone opens")
-def _():
-    fresh("07:20", morning_done=False, wait=3)
+def write_journal():
     launch(BANK)
     covered("MorningActivity", "Good morning")
-    shot("morning")
     tap("What's on your mind")
     words = " ".join(["word%d" % i for i in range(12)])
     for _i in range(25):  # a slow emulator loses keys
@@ -340,30 +380,86 @@ def _():
             break
     sh("input keyevent KEYCODE_ESCAPE")
     time.sleep(1)
-    tap("Save", exact=True)
+    tap("Save and go on", exact=True)
+
+
+def clock_left():
+    """Seconds left on the sitting screen."""
+    for t in texts():
+        m = re.fullmatch(r"(\d\d):(\d\d)", t)
+        if m:
+            return int(m[1]) * 60 + int(m[2])
+    raise AssertionError(f"no countdown: {texts()}")
+
+
+@test("Morning: the time doesn't exist while you write, then Keep, Headspace, open")
+def _():
+    fresh("07:20", morning_done=False, wait=3)
+    launch(HEAD)
+    covered("MorningActivity", "Good morning")  # nothing to meditate to before writing
+    shot("morning-write")
+    assert find("Step 1 of 2") and find("Write 120 more words"), texts()
+    assert not find("Sit") or not find("05:00"), texts()
+    time.sleep(5)
+    write_journal()
     until(lambda: "keep saved" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the journal")
-    until(lambda: "MorningActivity" in top()[1], 8, 0.5, "back in the ritual")
+    until(lambda: "MorningActivity" in top()[1], 14, 0.5, "back in the ritual")
     until(lambda: find("in Keep."), 8, 1, "says it is in Keep")
-    tap("Start", exact=True)
+    assert clock_left() == 300, f"the time already ran: {clock_left()}"
+    shot("morning-sit")
+    launch(BANK)
+    covered("MorningActivity", "Step 2 of 2")
+    tap("Sit with Headspace")
+    stays(HEAD, 14)
+    home()
     time.sleep(2)
-    shot("morning-sitting")
+    launch(GATE, cls=".HomeActivity")
+    time.sleep(4)
     launch(BANK)
-    gate_up("MorningActivity")
-    # Six minutes and fifty seconds later
+    covered("MorningActivity", "Step 2 of 2")
+    left = clock_left()
+    assert 270 <= left <= 290, f"{left} s left after some 15 s in Headspace"
+    time.sleep(4)
+    assert clock_left() == left, "the time runs without sitting"
     day = sh("date +%Y-%m-%d")
-    x = sh(f"run-as {GATE} cat shared_prefs/state.xml")
-    service(False)
-    sh(f"am force-stop {GATE}")
-    x = re.sub(r'<long name="medMs_[^>]*>', "", x).replace("</map>", f'<long name="medMs_{day}" value="410000" /></map>')
-    subprocess.run(["adb", "shell", f"run-as {GATE} sh -c 'cat > shared_prefs/state.xml'"], input=x, text=True)
-    service(True)
+    edit_state(**{f"medMs_{day}": 285000})
     launch(BANK)
     gate_up("MorningActivity")
-    tap("Go on", exact=True)
-    time.sleep(12)
-    tap("Open my phone", exact=True)
+    tap("Sit with Headspace")
+    stays(HEAD, 20)  # it ends in the middle of this, without covering Headspace
     launch(BANK)
     stays(BANK, 12)
+    assert "Morning done" in diag(60), diag()
+
+
+@test("Morning: sitting in silence, and the phone opens by itself")
+def _():
+    day = "2026-12-28"
+    fresh("07:20", morning_done=False, wait=3,
+          state={f"journalSaved_{day}": " ".join(["word"] * 125), f"medMs_{day}": 280000})
+    launch(BANK)
+    covered("MorningActivity", "Step 2 of 2")
+    tap("Go on in silence")
+    time.sleep(5)
+    shot("morning-silence")
+    until(lambda: find("Your phone is open"), 30, 1, "the end")
+    shot("morning-open")
+    tap("Start the day")
+    launch(BANK)
+    stays(BANK, 8)
+
+
+@test("Morning: one skip a week, nothing written isn't saved")
+def _():
+    fresh("07:20", morning_done=False, wait=3)
+    launch(BANK)
+    covered("MorningActivity", "Good morning")
+    tap("Skip today")
+    tap("Running late")
+    time.sleep(2)
+    launch(BANK)
+    stays(BANK, 6)
+    assert "Running late" not in sh(f"run-as {GATE} cat files/notes.jsonl")
 
 
 # ---- Notes
@@ -380,11 +476,86 @@ def _():
     time.sleep(0.8)
     tap("Save", exact=True)
     until(lambda: "guitar" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the note")
-    until(lambda: "HomeActivity" in top()[1], 8, 0.5, "back home")
+    until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
     time.sleep(10)
     n = sh("logcat -d -s FAKE").count("keep saved")
     assert n == 1, f"saved {n} times"
+    assert not find("to send") and not find("arrive in Keep"), texts()
+    assert "found in its list" in diag(), diag()
+    # From now on it knows that this version of Keep works, and doesn't open the list any more
+    capture("second")
+    until(lambda: "second" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the second note")
+    until(lambda: "HomeActivity" in top()[1], 8, 0.5, "back home")
+    time.sleep(3)
+    assert diag().count("found in its list") == 1, diag()
     assert not find("to send"), texts()
+
+
+def capture(word):
+    sh(f"am start -n {GATE}/.HomeActivity")
+    gate_up("HomeActivity")
+    tap("A thought, a task")
+    sh(f"input text '{word}%sthought'")
+    sh("input keyevent KEYCODE_ESCAPE")
+    time.sleep(0.8)
+    tap("Save", exact=True)
+
+
+@test("Keep: without a Save button, and with one that does nothing, going back saves it")
+def _():
+    for look, word in (("icon", "alpha"), ("dead", "bravo")):
+        fresh()
+        sh(f"settings put global fake_keep {look}")
+        capture(word)
+        until(lambda: word in sh("logcat -d -s FAKE"), 20, 1, f"Keep got the note ({look})")
+        until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
+        time.sleep(2)
+        n = sh("logcat -d -s FAKE").count("keep saved")
+        assert n == 1, f"{look}: saved {n} times"
+        assert "found in its list" in diag(), diag()
+        assert not find("to send"), texts()
+
+
+@test("Keep: a new version that asks for a new note or an old one first")
+def _():
+    fresh()
+    sh("settings put global fake_keep choose")
+    capture("charlie")
+    until(lambda: "charlie" in sh("logcat -d -s FAKE"), 20, 1, "Keep got the note")
+    until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
+    assert "found in its list" in diag(), diag()
+
+
+@test("Keep: a note that never arrives is noticed, asked about and sent again")
+def _():
+    fresh()
+    sh("settings put global fake_keep lost")
+    capture("delta")
+    until(lambda: "HomeActivity" in top()[1] and find("arrive in Keep"), 30, 1, "Gate asks")
+    shot("keep-asks")
+    assert "Asking you" in diag(), diag()
+    assert "delta" in sh(f"run-as {GATE} cat files/notes.jsonl")
+    sh("settings put global fake_keep save")
+    tap("No", exact=True)
+    until(lambda: find("to send"), 6, 1, "still to send")
+    capture("echo")
+    until(lambda: "delta" in sh("logcat -d -s FAKE") and "echo" in sh("logcat -d -s FAKE"), 20, 1, "both notes")
+    until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
+    time.sleep(2)
+    assert not find("to send") and not find("arrive in Keep"), texts()
+
+
+@test("Keep: a sign-in page is not a saved note")
+def _():
+    fresh()
+    sh("settings put global fake_keep signin")
+    capture("foxtrot")
+    until(lambda: "not saved" in diag(), 30, 1, "gives up")
+    print(diag(8))
+    home()
+    launch(GATE, cls=".HomeActivity")
+    until(lambda: find("to send"), 8, 1, "still to send")
+    assert "foxtrot" not in "\n".join(l for l in diag().splitlines() if "Keep:" in l), "note text in the log"
 
 
 # ---- Grey and quiet
@@ -453,43 +624,175 @@ def _():
     assert top()[0] == BANK, top()
 
 
-PAGES = {
-    "App info": f"am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:{GATE}",
-    "Accessibility": f"am start -a android.settings.ACCESSIBILITY_DETAILS_SETTINGS --es android.intent.extra.COMPONENT_NAME {A11Y}",
-    "Do Not Disturb access": f"am start -a android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS -d package:{GATE}",
-    "Notification access": f"am start -a android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS --es android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME {GATE}/{GATE}.NotifWatcher",
-}
-
-
-@test("Gate's pages in Settings open by day and close while its settings are closed")
+@test("Gate's pages in Settings are closed at every hour, others stay open")
 def _():
-    fresh("14:00")
-    for name, cmd in PAGES.items():
-        sh("am force-stop com.android.settings")
-        print("   ", name, sh(cmd)[:200])
-        time.sleep(3.5)
-        print("   ", top())
-        dump("com.android.settings")
-        assert top()[0] == "com.android.settings", f"{name} closed by day: {top()}"
-    shot("a-settings-page")
-    set_time("23:30")
-    home()
-    time.sleep(1)
-    bad = []
-    for name, cmd in PAGES.items():
-        sh("am force-stop com.android.settings")
-        sh(cmd)
-        time.sleep(3)
-        try:
-            until(lambda: not (find("Gate", exact=True) and top()[0] == "com.android.settings"), 8, 0.5)
-        except AssertionError:
-            bad.append(name)
-    assert not bad, f"still open: {bad}"
+    for hour in ("14:00", "23:30"):
+        fresh(hour)
+        bad = []
+        for name, cmd in [*PAGES.items(), ("Admin", ADMINS)]:
+            sh("am force-stop com.android.settings")
+            home()
+            seen = sh(cmd)[:160]
+            time.sleep(3.5)
+            if name == "Admin":
+                stays("com.android.settings", 2)  # the list itself is fine
+                tap("Gate", exact=True)
+                time.sleep(3)
+            closed = "Closed Gate's page in Settings" in diag(6)
+            try:
+                until(lambda: top()[0] not in HOSTS or not find("Gate", exact=True)
+                      or name == "Admin" and "DeviceAdminAdd" not in top()[1], 8, 0.5)
+            except AssertionError:
+                closed = False
+            print("   ", hour, name, "closed" if closed else f"OPEN {top()} {seen}")
+            if not closed:
+                shot(f"open-{name}")
+                dump(top()[0])
+                bad.append(name)
+            sh(f"run-as {GATE} rm -f files/diag.log")
+        assert not bad, f"at {hour} not closed: {bad}"
+        assert is_admin() and "GateService" in sh("settings get secure enabled_accessibility_services")
     sh("am force-stop com.android.settings")
     sh(f"am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:{BANK}")
     stays("com.android.settings", 4)
-    sh("am start -a android.settings.ACCESSIBILITY_SETTINGS")
-    stays("com.android.settings", 4)
+    for page in ("ACCESSIBILITY_SETTINGS", "APPLICATION_SETTINGS", "SECURITY_SETTINGS", "SETTINGS",
+                 "ACTION_NOTIFICATION_LISTENER_SETTINGS", "NOTIFICATION_POLICY_ACCESS_SETTINGS"):
+        sh("am force-stop com.android.settings")
+        sh(f"am start -a android.settings.{page}")
+        time.sleep(1)
+        stays("com.android.settings", 4)
+
+
+@test("Trying quickly ten times doesn't get through to Gate's switch")
+def _():
+    fresh("14:00")
+    for i in range(10):
+        sh(PAGES["Accessibility"])
+        time.sleep(0.25 + 0.1 * (i % 4))
+        n = lib.W // 2, int(lib.H * .3)
+        sh(f"input tap {n[0]} {n[1]}")
+    time.sleep(3)
+    assert "GateService" in sh("settings get secure enabled_accessibility_services"), "switched off"
+    assert not find("Stop Gate") and not find("Turn off Gate"), texts()
+
+
+@test("Android itself refuses to uninstall, and an update goes through")
+def _():
+    fresh("14:00")
+    r = adb("uninstall", GATE)
+    print("   uninstall:", (r.stdout + r.stderr).strip())
+    assert "Failure" in r.stdout + r.stderr, "it could be uninstalled"
+    apk = "/tmp/apks/app-debug.apk"
+    if os.path.exists(apk):
+        adb("push", apk, "/data/local/tmp/new.apk")
+        # Android's own installer screen, as when you tap the file
+        sh("mkdir -p /sdcard/Download; cp /data/local/tmp/new.apk /sdcard/Download/Gate.apk")
+        uri = sh("content insert --uri content://media/external/file --bind _data:s:/sdcard/Download/Gate.apk 2>&1; "
+                 "content call --uri content://media --method scan_file --arg /sdcard/Download/Gate.apk 2>/dev/null; "
+                 "content query --uri content://media/external/file --projection _id --where \"_display_name='Gate.apk'\"")
+        m = re.findall(r"_id=(\d+)", uri)
+        print("   media:", uri[:200])
+        if m:
+            sh(f"am start -a android.intent.action.VIEW -d content://media/external/file/{m[-1]} "
+               f"-t application/vnd.android.package-archive --grant-read-uri-permission")
+            time.sleep(7)
+            shot("installer")
+            print("   installer:", top(), texts()[:12])
+            assert "Closed Gate's page" not in diag(), diag()
+            home()
+
+
+@test("Removing Gate takes a day, then the pages open")
+def _():
+    fresh("14:00")
+    launch(GATE, cls=".HealthActivity")
+    gate_up("HealthActivity")
+    tap("Ask to remove Gate")
+    until(lambda: find("Possible in 24 h 0 min") or find("Possible in 23 h"), 5, 1, "the wait")
+    shot("remove-asked")
+    sh(PAGES["App info"])
+    time.sleep(3)
+    assert top()[0] != "com.android.settings", "open right after asking"
+    fresh("14:00", state=lambda: lock("removal", 25))
+    for name in ("App info", "Accessibility"):
+        sh("am force-stop com.android.settings")
+        sh(PAGES[name])
+        time.sleep(4)
+        assert top()[0] == "com.android.settings", f"{name} is closed in the 30 minutes: {top()}"
+    launch(GATE, cls=".HealthActivity")
+    gate_up("HealthActivity")
+    tap("I changed my mind")
+    until(lambda: find("Ask to remove Gate"), 5, 1, "cancelled")
+    sh("am force-stop com.android.settings")
+    sh(PAGES["App info"])
+    time.sleep(3)
+    assert top()[0] != "com.android.settings", "open after cancelling"
+
+
+@test("Gate's icon opens its home, and back leaves it")
+def _():
+    fresh("14:00")
+    sh(f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {GATE}/.MainActivity")
+    gate_up("HomeActivity")
+    sh("input keyevent KEYCODE_BACK")
+    time.sleep(2)
+    assert top()[0] != GATE, top()
+
+
+@test("Meetings open at night")
+def _():
+    fresh("03:30", state={})
+    r = sh("pm list packages com.google.android.apps.tachyon")
+    print("   Meet installed:", r)
+    if "tachyon" in r:
+        sh("monkey -p com.google.android.apps.tachyon -c android.intent.category.LAUNCHER 1")
+        time.sleep(6)
+        assert top()[0] != GATE, top()
+
+
+@test("Back to what I was doing returns to the app before")
+def _():
+    fresh("14:00", wait=15)
+    launch(BANK)
+    stays(BANK, 1)
+    launch(IG)
+    gate_up("GateActivity")
+    tap("Back to what I was doing")
+    stays(BANK, 4)
+
+
+@test("Turning the phone doesn't restart the wait")
+def _():
+    fresh("14:00", wait=15)
+    launch(IG)
+    covered("GateActivity", "What are you here for")
+    tap("Look something up")
+    sh("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    try:
+        time.sleep(2)
+        shot("turned")
+        until(lambda: find("Open for 5 min"), 20, 1, "the reason is remembered")
+    finally:
+        sh("settings put system user_rotation 0")
+
+
+@test("A blocked app in split screen is closed")
+def _():
+    fresh("14:00", wait=15)
+    launch(IG)
+    gate_up("GateActivity")
+    m = re.search(r"Task\{\S+ #(\d+)[^\n]*" + re.escape(IG), sh("dumpsys activity activities"))
+    home()
+    launch(BANK)
+    stays(BANK, 1)
+    assert m, "no task for Instagram"
+    print("   ", sh(f"dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {m[1]} 1")[:300])
+    time.sleep(1.2)
+    shot("split")
+    print("    just after:", top(), [t for t in texts() if "INSIDE" in t])
+    time.sleep(7)
+    shot("split-after")
+    assert top()[0] != IG and not find("INSIDE " + IG), top()
 
 
 @test("Gate's own settings: open by day, closed after it stopped you")
@@ -699,12 +1002,29 @@ if FF in PKGS:
 
 OLD = sorted(glob.glob("/tmp/apks/old/*.apk"))
 NEW = [a for a in glob.glob("/tmp/apks/app-debug.apk")]
+
+
+@test("Remove Gate now: the protection goes and Android asks")
+def _():
+    fresh("14:00", state=lambda: lock("removal", 25))
+    assert is_admin(), "not an admin"
+    launch(GATE, cls=".HealthActivity")
+    gate_up("HealthActivity")
+    tap("Remove Gate now")
+    until(lambda: not is_admin(), 8, 1, "admin off")
+    until(lambda: "packageinstaller" in top()[0], 10, 1, "Android's question")
+    time.sleep(3)
+    shot("uninstall-question")
+    if NEW:
+        tap("OK", exact=True)
+        until(lambda: GATE not in sh("pm list packages"), 20, 1, "gone")
+
+
 if OLD and NEW:
-    @test("Updating over v0.14 keeps notes, people and settings")
-    def _():
+    def update_from(old):
         service(False)
         adb("uninstall", GATE)
-        print("   old:", adb("install", OLD[-1]).stdout.strip())
+        print("   old:", adb("install", old).stdout.strip())
         sh(f"am start -n {GATE}/.HomeActivity")
         time.sleep(3)
         sh(f"am force-stop {GATE}")
@@ -720,17 +1040,27 @@ if OLD and NEW:
         r = adb("install", "-r", "-g", NEW[0])
         print("   new:", (r.stdout + r.stderr).strip())
         assert "Success" in r.stdout, r.stdout + r.stderr
+        sh(f"pm revoke {GATE} android.permission.WRITE_SECURE_SETTINGS")
         sh(f"cmd notification allow_listener {GATE}/{GATE}.NotifWatcher; cmd notification allow_dnd {GATE}")
         sh(f"am start -n {GATE}/.HomeActivity")
         gate_up("HomeActivity")
         wait_log("Updated to rules version")
         assert "FAILED" not in diag(), diag()
-        assert "Maria" in cfg_pref("people") and "+306912345678" in cfg_pref("vips"), cfg_pref("vips")
-        assert "mysite.com" in cfg_pref("sites") and "tiktok.com" in cfg_pref("sites"), cfg_pref("sites")
         assert "old note" in sh(f"run-as {GATE} cat files/notes.jsonl")
-        service(True)
-        launch(IG)
-        gate_up()
+        until(lambda: find("to send"), 8, 1, "the notes are to be sent again")
+        assert "Maria" in cfg_pref("people"), cfg_pref("people")
+        assert "mysite.com" in cfg_pref("sites"), cfg_pref("sites")
+
+    for apk in OLD:
+        @test("Updating over " + os.path.basename(apk)[5:-4] + " keeps notes, people and settings")
+        def _():
+            update_from(apk)
+            if "0.14" in apk:
+                assert "+306912345678" in cfg_pref("vips"), cfg_pref("vips")
+                assert "tiktok.com" in cfg_pref("sites"), cfg_pref("sites")
+            service(True)
+            launch(IG)
+            gate_up()
 
 
 @test("After a restart Gate is back and a lock goes on")

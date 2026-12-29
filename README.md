@@ -4,23 +4,25 @@ A phone that asks what you came for. Personal Android app for a Pixel 7 Pro, And
 
 - **Feeds** (Instagram, YouTube, TikTok, Facebook, X, Reddit, Threads, Vinted, Temu, as apps or as sites in the browser) ask what you came for and open for 5, 10 or 20 minutes after 15 seconds. All feeds together get 55 minutes a day, a video in a corner included. Shut 23:00 to 08:30.
 - **WhatsApp and Messenger** open freely, 3 times in 10 minutes each. The 4th opening shuts that app and the feeds for 20 minutes. Coming back from a photo, the map or the calendar is the same visit. A message from someone on your list opens the chat at any time but the night lock, and never counts.
-- **Calls** are never covered: phone, WhatsApp, Messenger, Meet, Zoom, Teams, the emergency dialer.
+- **Calls** are never covered: phone, WhatsApp, Messenger, Meet, Zoom, Teams, the emergency dialer. Meet, Zoom and Teams also open at night, so a meeting link works.
 - **Fast switching**: 5 openings of feeds or messages within 3 minutes start a 3-minute break.
 - **Fast browsing**: 10 new tabs or sites within a minute start the same break. A popup comes at 6.
 - **Popups** while you're in it: before a limit, halfway through a feed, after 10 minutes in messages, every 20 in the browser. Never during a call.
 - **Study focus**, 25 or 50 minutes: feeds shut, messages only from your list.
 - **Night lock** 03:00 to 07:00. 150 typed words open it early.
-- **Morning ritual** from 07:00: 120 words, saved, then 7 minutes of sitting. One skip a week.
-- **Grey screen** 23:00 to 08:30 and **quiet** 23:00 to 07:00 and during focus, as two Android Modes of Gate's own. Quiet silences notifications. Every call rings, alarms and music play.
-- **Notes** are kept in Gate and handed to Google Keep, where Gate presses Save.
+- **Morning ritual** from 07:00: 120 words, saved, then 5 minutes of sitting, one step after the other. The time can't run while you write. Headspace and Calm open for it, and the time runs in them, on Gate's own screen and with the screen off. The phone opens by itself at the end. One skip a week.
+- **Grey screen** 23:00 to 08:30 and **quiet** 23:00 to 07:00 and during focus, as two Android Modes of Gate's own. Quiet silences notifications. Calls ring, alarms and music play. Another mode of the phone that is stricter, like Bedtime, can still silence calls, and Health says so.
+- **Notes** are kept in Gate and handed to Google Keep, where Gate presses Save or goes back, which saves too. The first time, and after each update of Keep, it looks in Keep's list whether the note is there, and asks you if it can't tell. A note counts as sent only after that.
 - **Your week**: unlocks, message openings and feed minutes per day against the week before, and the sites that took your browser time, each with a button that puts it behind the gate.
 - **Travel mode**: 24 hours without message limits, 4 times a month, at most twice in 14 days.
 - **Emergency exit**: everything but feeds for 30 minutes. The wait is 1 minute, then 5, then 10, and it always opens.
-- **Protection**: Gate's settings, and its pages in Android's Settings, are closed late, during any lock and for 10 minutes after Gate stopped you. Asking for them takes 10 minutes. A clock changed by hand is ignored for a day.
+- **Recent apps view**: closed, because it shows every chat and jumps back into it. A switch in the settings brings it back.
+- **Protection**: Gate is a device admin, so Android refuses to uninstall, stop or clear it. Once everything is set up, its pages in Android's Settings (accessibility, admin, notification access, modes, app info, uninstall) are closed at every hour. Updates install as usual. Gate's own settings close late, during any lock and for 10 minutes after Gate stopped you, and asking for them takes 10 minutes. A clock changed by hand is ignored for a day.
+- **Removing it on purpose**: Health, Remove Gate. It takes 24 hours, then there are 30 minutes to do it. Safe mode, a factory reset and a computer always work.
 
 ## Setup
 
-Accessibility, notification access, Do Not Disturb access. Gate's home screen shows a button for whatever is missing. Optional, once, from a computer, so Gate can switch itself back on:
+Accessibility, notification access, Do Not Disturb access, uninstall protection. Gate's home screen shows a button for whatever is missing. Optional, once, from a computer, so Gate can switch itself back on after safe mode and take itself off the volume key shortcut:
 
     adb shell pm grant com.gmpapadopoulos.gate android.permission.WRITE_SECURE_SETTINGS
 

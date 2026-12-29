@@ -90,6 +90,17 @@ final class Config {
             "com.google.android.apps.safetyhub", "com.google.android.apps.photos",
             "com.google.android.keep"));
 
+    /** To sit with, in the second step of the morning. Open at any other time, like the basics. */
+    static final String[][] MEDITATION = {
+            {"Headspace", "com.getsomeheadspace.android"},
+            {"Calm", "com.calm.android"},
+    };
+
+    static boolean meditation(String pkg) {
+        for (String[] m : MEDITATION) if (m[1].equals(pkg)) return true;
+        return false;
+    }
+
     /** Buttons on the break screen: label, then the first installed package wins. */
     static final String[][] QUICK = {
             {"Phone", "com.google.android.dialer", "com.android.dialer"},

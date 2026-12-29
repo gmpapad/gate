@@ -46,7 +46,9 @@ final class Apps {
         if (pkg.equals(c.getPackageName())) return true;
         return ask("sys " + pkg, () -> {
             if (Browsers.PKGS.contains(pkg) || Config.DEFAULT_MODES.containsKey(pkg)) return false;
-            return isHome(c, pkg) || c.getPackageManager().getLaunchIntentForPackage(pkg) == null;
+            if (isHome(c, pkg)) return true;
+            if (!Ui.installed(c, pkg)) return false; // lives only in a private space, so it is an app
+            return c.getPackageManager().getLaunchIntentForPackage(pkg) == null;
         });
     }
 

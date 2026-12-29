@@ -9,14 +9,23 @@ import android.provider.Settings;
 /** One-time clean-up after an update, and removal of day-by-day leftovers. */
 final class Upgrade {
 
-    private static final int LEVEL = 15;
+    private static final int LEVEL = 16;
+    /** 22 December 2026, the day Gate began to hand notes to Keep. */
+    private static final long KEEP_SINCE = 1_797_897_600_000L;
     private static final String[] DAILY = {"journal_", "journalSaved_", "medStart_", "medDone_",
             "medMs_", "nightDraft_"};
 
     static void run(Context c) {
         try {
             SharedPreferences st = Rules.st(c);
-            if (st.getInt("upgraded", 0) < LEVEL) {
+            int had = st.getInt("upgraded", 0);
+            if (had == 15) {
+                // 0.14 and 0.15 counted notes as sent once a button was pressed. Send those again.
+                // What went to a Google Doc before that stays sent.
+                long sent = Config.docUrl(c).isEmpty() ? 0 : Math.min(st.getLong(Notes.PREF_SENT, 0), KEEP_SINCE);
+                st.edit().putLong(Notes.PREF_SENT, sent).putInt("upgraded", LEVEL).apply();
+                Diag.log(c, "Updated to rules version " + LEVEL + ", notes go to Keep again");
+            } else if (had < 15) {
                 fromOldGrey(c, st);
                 fromOldQuiet(c, st);
                 Config.upgrade(c);

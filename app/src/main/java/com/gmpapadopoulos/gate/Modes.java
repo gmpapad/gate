@@ -60,6 +60,17 @@ enum Modes {
         }
     }
 
+    /** Another mode of the phone, like Bedtime, can be stricter than Gate's, and the strictest wins. */
+    static boolean allCallsRing(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        int filter = nm.getCurrentInterruptionFilter();
+        if (filter == NotificationManager.INTERRUPTION_FILTER_ALL) return true;
+        if (filter != NotificationManager.INTERRUPTION_FILTER_PRIORITY) return false;
+        NotificationManager.Policy p = nm.getConsolidatedNotificationPolicy();
+        return (p.priorityCategories & NotificationManager.Policy.PRIORITY_CATEGORY_CALLS) != 0
+                && p.priorityCallSenders == NotificationManager.Policy.PRIORITY_SENDERS_ANY;
+    }
+
     boolean on(Context c) {
         String id = Rules.st(c).getString(pref, null);
         try {

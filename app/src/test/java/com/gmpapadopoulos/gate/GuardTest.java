@@ -52,10 +52,26 @@ public class GuardTest {
         assertTrue(GuardedPages.isHeading("com.android.settings:id/entity_header_title", "Gate", null));
         assertTrue(GuardedPages.isHeading("com.android.settings:id/collapsing_toolbar", null, "Gate"));
         assertFalse(GuardedPages.isHeading(null, "Gate", null)); // a row in the list of all apps
-        assertTrue(GuardedPages.isHeading("android:id/title", "Use Gate", null));
+        assertTrue(GuardedPages.isHeading("com.android.settings:id/admin_name", "Gate", null));
         assertFalse(GuardedPages.isHeading("android:id/title", "Gate", null));
         assertFalse(GuardedPages.isHeading(null, "Gateway", null));
         assertFalse(GuardedPages.isHeading(null, null, null));
+    }
+
+    @Test
+    public void removingGateOpensOnlyInTheLastHalfHourOfTheRequest() {
+        assertFalse(Keeper.removalOpenAt(0)); // never asked, or over
+        assertFalse(Keeper.removalOpenAt(Keeper.REMOVAL_WAIT_MS + Keeper.REMOVAL_OPEN_MS)); // just asked
+        assertFalse(Keeper.removalOpenAt(Keeper.REMOVAL_OPEN_MS + 1));
+        assertTrue(Keeper.removalOpenAt(Keeper.REMOVAL_OPEN_MS));
+        assertTrue(Keeper.removalOpenAt(1));
+    }
+
+    @Test
+    public void takingGateOffAShortcutLeavesTheOthers() {
+        assertEquals("a/.B:c/.D", Keeper.without("a/.B:g/g.S:c/.D", "g/g.S", "g/.S"));
+        assertEquals("a/.B", Keeper.without("g/.S:a/.B", "g/g.S", "g/.S"));
+        assertEquals("", Keeper.without("g/.S", "g/g.S", "g/.S"));
     }
 
     @Test
