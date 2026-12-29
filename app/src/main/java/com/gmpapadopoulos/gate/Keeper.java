@@ -142,7 +142,7 @@ final class Keeper {
                 Rules.st(c).edit().remove(PREF_ARMED).apply();
                 Diag.log(c, "Gate was switched off, as asked for a day ahead");
             }
-            if (!protecting(c) || !armed(c)) return;
+            if (removalOpen(c) || !armed(c)) return;
             if (!able(c)) {
                 tell(c);
                 return;

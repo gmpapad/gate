@@ -123,6 +123,9 @@ public class GateService extends AccessibilityService {
     private long screenOffAt;
     private long lookedAt;
     private int unseen;
+    /** The app that came to the front last, and when Gate noticed. */
+    private String openedPkg;
+    private long openedAt;
     private String besidePkg;
     private long besideAt;
     private long recentsCheckedAt;
@@ -359,6 +362,8 @@ public class GateService extends AccessibilityService {
             if (isActivity(pkg, cls)) {
                 // Gate is already in front of this app, so this is the news of its opening, late.
                 if (App.screenUp && pkg.equals(covered) && getPackageName().equals(fg)) lookSoon(700);
+                // Or older than the moment Gate saw the app itself. If it is there now, a look finds it.
+                else if (pkg.equals(openedPkg) && !pkg.equals(fg) && ev.getEventTime() < openedAt + 300) lookSoon(400);
                 else entered(pkg, cls, true);
             }
             else if (!pkg.equals(fg)) lookSoon(300); // a dialog or a part of an app Gate missed
@@ -482,6 +487,8 @@ public class GateService extends AccessibilityService {
         enteredAt = SystemClock.uptimeMillis();
         webAppSince = 0;
         checkBrowserSoon(150);
+        openedPkg = pkg;
+        openedAt = SystemClock.uptimeMillis();
         int openings = isOpening ? countOpening(pkg) : 0;
         enforce(judge(pkg), openings, isOpening);
     }
