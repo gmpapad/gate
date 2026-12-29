@@ -45,7 +45,7 @@ PAGES = {
 }
 
 
-ADMINS = "am start -n 'com.android.settings/.Settings\$DeviceAdminSettingsActivity'"
+ADMINS = "am start -n 'com.android.settings/.Settings$DeviceAdminSettingsActivity'"
 PAGES["Uninstall"] = f"am start -a android.intent.action.DELETE -d package:{GATE}"
 HOSTS = ("com.android.settings", "com.google.android.packageinstaller", "com.android.packageinstaller")
 
