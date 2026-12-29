@@ -5,6 +5,7 @@ import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.os.SystemClock;
 import android.provider.Settings;
 
 import java.util.ArrayList;
@@ -36,8 +37,20 @@ final class Setup {
                 .isNotificationListenerAccessGranted(new ComponentName(c, NotifWatcher.class));
     }
 
+    private static volatile long adminOffAt = -1;
+
     static boolean admin(Context c) {
-        return c.getSystemService(DevicePolicyManager.class).isAdminActive(new ComponentName(c, AdminReceiver.class));
+        boolean on = c.getSystemService(DevicePolicyManager.class).isAdminActive(new ComponentName(c, AdminReceiver.class));
+        if (!on) adminOffAt = SystemClock.elapsedRealtime();
+        return on;
+    }
+
+    /**
+     * It was still off a moment ago, so you have just pressed "Activate". That page closes by
+     * itself, and a Back from Gate on top of that would leave Gate's own screen too.
+     */
+    static boolean adminJustOn() {
+        return adminOffAt >= 0 && SystemClock.elapsedRealtime() - adminOffAt < 12_000;
     }
 
     /** Must be started without a new task, or Android closes the page again at once. */

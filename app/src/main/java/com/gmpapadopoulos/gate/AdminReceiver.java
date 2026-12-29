@@ -17,7 +17,6 @@ public class AdminReceiver extends DeviceAdminReceiver {
     @Override
     public void onEnabled(Context c, Intent intent) {
         Diag.log(c, "Uninstall protection on");
-        Keeper.grace();
         Keeper.armed(c);
     }
 

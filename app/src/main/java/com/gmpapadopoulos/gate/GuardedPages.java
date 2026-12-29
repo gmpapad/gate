@@ -122,7 +122,7 @@ final class GuardedPages {
     /** Pages that must stay open because the thing they switch on is off. */
     static boolean needed(Context c, Page p) {
         switch (p) {
-            case ADMIN: return !Setup.admin(c);
+            case ADMIN: return !Setup.admin(c) || Setup.adminJustOn();
             case NOTIFICATIONS: return !Setup.notifications(c);
             case MODES: return !Modes.allowed(c);
             case ACCESSIBILITY: return !Setup.service(c);

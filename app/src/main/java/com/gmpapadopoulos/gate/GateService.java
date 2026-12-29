@@ -1077,6 +1077,9 @@ public class GateService extends AccessibilityService {
     private AccessibilityNodeInfo rootOf(Set<String> pkgs) {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null && root.getPackageName() != null && pkgs.contains(root.getPackageName().toString())) return root;
+        // Another app is in front, and this one is at most still sliding away.
+        if (root != null && root.getPackageName() != null
+                && !Config.PASS_THROUGH.contains(root.getPackageName().toString())) return null;
         for (AccessibilityWindowInfo w : getWindows()) {
             root = w.getRoot();
             if (root != null && root.getPackageName() != null && pkgs.contains(root.getPackageName().toString())

@@ -15,7 +15,6 @@ import android.database.ContentObserver;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.provider.Settings;
 
 /**
@@ -76,20 +75,12 @@ final class Keeper {
         if (st.getBoolean(PREF_ARMED, false)) return true;
         if (!Setup.missing(c).isEmpty()) return false;
         st.edit().putBoolean(PREF_ARMED, true).apply();
-        grace();
         Diag.log(c, "Everything is on. From now on Gate's pages in Settings are closed");
         return true;
     }
 
-    private static volatile long graceUntil;
-
-    /** You have just switched something on. Its page closes by itself, Gate needn't help. */
-    static void grace() {
-        graceUntil = SystemClock.elapsedRealtime() + 4_000;
-    }
-
     static boolean protecting(Context c) {
-        return SystemClock.elapsedRealtime() > graceUntil && !removalOpen(c) && (armed(c) || Rules.settingsClosed(c));
+        return !removalOpen(c) && (armed(c) || Rules.settingsClosed(c));
     }
 
     // ---- Switching Gate back on
