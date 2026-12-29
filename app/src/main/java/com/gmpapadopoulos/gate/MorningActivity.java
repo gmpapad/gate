@@ -47,6 +47,7 @@ public class MorningActivity extends Activity {
     private TextView keepState;
     private Button startBtn;
     private Button again;
+    private LinearLayout ask;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -191,6 +192,7 @@ public class MorningActivity extends Activity {
                 + "app the time stands still.", 15, false, true));
         timer = Ui.text(this, "", 56, true, false);
         col.addView(timer, Ui.lp(this, 16));
+        boolean meditation = false;
         for (String[] app : Config.MEDITATION) {
             if (!Ui.installed(this, app[1])) continue;
             Button b = Ui.primary(this, "Sit with " + app[0]);
@@ -201,6 +203,11 @@ public class MorningActivity extends Activity {
                 }
             });
             col.addView(b);
+            meditation = true;
+        }
+        if (meditation) {
+            col.addView(Ui.text(this, "Not logged in there yet? Do that during the day. Its login page opens in the "
+                    + "browser, and that is still shut.", 13, false, true));
         }
         startBtn = Ui.secondary(this, "");
         startBtn.setOnClickListener(v -> {
@@ -214,6 +221,9 @@ public class MorningActivity extends Activity {
         again = Ui.secondary(this, "Send it to Keep again");
         again.setOnClickListener(v -> KeepLink.sendNew(this));
         col.addView(again);
+        ask = new LinearLayout(this);
+        ask.setOrientation(LinearLayout.VERTICAL);
+        col.addView(ask);
         others(col);
     }
 
@@ -229,7 +239,11 @@ public class MorningActivity extends Activity {
                 : waiting ? "Your journal is in Gate, but not in Keep yet."
                 : st.getBoolean(Notes.PREF_IN_DOC, false) ? "Your journal is in Gate and on your clipboard for the doc."
                 : "Your journal is in Gate and in Keep.");
-        again.setVisibility(waiting && !on && !KeepLink.pending() ? View.VISIBLE : View.GONE);
+        boolean unsure = KeepLink.unsure(this) != null;
+        keepState.setVisibility(unsure ? View.GONE : View.VISIBLE);
+        again.setVisibility(waiting && !unsure && !on && !KeepLink.pending() ? View.VISIBLE : View.GONE);
+        if (unsure && ask.getChildCount() == 0) ask.addView(KeepLink.question(this, this::refreshSit));
+        if (!unsure) ask.removeAllViews();
     }
 
     /** Keeps the screen on while you sit in silence, as dim as it goes. */
@@ -279,7 +293,9 @@ public class MorningActivity extends Activity {
                     Rules.useSkip(this);
                     GateLog.add(this, GateLog.MORNING_SKIP, "Morning", reasons[which], 0);
                     step = 0; // nothing left to show here
-                    if (!st.getString("journal_" + day, "").trim().isEmpty()) save(" (skipped: " + reasons[which] + ")");
+                    // Saved already, or nothing written: nothing left to save.
+                    String text = st.getString("journal_" + day, "").trim();
+                    if (!text.equals(st.getString("journalSaved_" + day, ""))) save(" (skipped: " + reasons[which] + ")");
                     if (!KeepLink.pending()) Ui.home(this);
                     finish();
                 })

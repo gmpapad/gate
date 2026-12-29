@@ -91,8 +91,8 @@ public class HealthActivity extends Activity {
         col.addView(exitGo);
 
         col.addView(Ui.header(this, "Remove Gate"));
-        col.addView(Ui.text(this, "Asking takes 24 hours. After that you have 30 minutes to remove Gate or to change "
-                + "its switches in Android. Closing this screen doesn't stop the wait.", 14, false, true));
+        col.addView(Ui.text(this, "Asking takes 24 hours. After that you have 30 minutes to remove Gate, or to switch "
+                + "it off in Android's Settings. Closing this screen doesn't stop the wait.", 14, false, true));
         removeBtn = Ui.secondary(this, "");
         removeBtn.setOnClickListener(v -> {
             if (Keeper.removalOpen(this)) Keeper.remove(this);

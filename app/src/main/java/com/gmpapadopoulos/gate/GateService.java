@@ -128,6 +128,8 @@ public class GateService extends AccessibilityService {
     private long guardCheckedAt;
     private long guardClosedAt;
     private int guardCloses;
+    private long guardToldAt;
+    private boolean shortcutList;
     /** The last screen Android reported in its Settings or its installer. */
     private String guardedCls = "";
 
@@ -323,6 +325,13 @@ public class GateService extends AccessibilityService {
             closeRecents();
             return;
         }
+        if ("android".equals(pkg)) {
+            String c = window && ev.getClassName() != null ? ev.getClassName().toString() : "android.";
+            if (!c.startsWith("android.")) shortcutList = GuardedPages.isShortcutList(c);
+            guardShortcuts();
+        } else if (window) {
+            shortcutList = false;
+        }
         if (GuardedPages.HOSTS.contains(pkg)) {
             String c = window && ev.getClassName() != null ? ev.getClassName().toString() : "";
             if (!c.isEmpty() && !c.startsWith("android.")) guardedCls = c;
@@ -435,10 +444,15 @@ public class GateService extends AccessibilityService {
         fg = pkg;
         fgCls = cls;
         blocked = false;
+        if (!GuardedPages.HOSTS.contains(pkg)) guardedCls = "";
+        // Time runs in the meditation app and on Gate's own sitting screen, nowhere else.
         if (Config.meditation(pkg)) Sit.run(this);
-        else if (!pkg.equals(getPackageName())) Sit.pause(this);
+        else if (!pkg.equals(getPackageName()) || HomeActivity.showing) Sit.pause(this);
         if (pkg.equals(getPackageName())) { // Gate's own screen, the site behind it stays noted
-            if (HomeActivity.showing) sinceHome = true;
+            if (HomeActivity.showing) {
+                sinceHome = true;
+                before = null;
+            }
             return;
         }
         blockedSite = null;
@@ -1027,13 +1041,32 @@ public class GateService extends AccessibilityService {
         if (!Keeper.protecting(this)) return;
         GuardedPages.Page page = GuardedPages.showing(this, root, guardedCls);
         if (page == null || GuardedPages.needed(this, page)) return;
-        guardCheckedAt = now + 700; // give the page time to go
+        guardCheckedAt = now - 100; // the page needs a moment to go, but a second try can be quick
+        closeSettings(page.toString(), false);
+        handler.postDelayed(guardTask, 250);
+    }
+
+    /** One step back, or home when that didn't help. */
+    void closeSettings(String what, boolean home) {
+        long now = SystemClock.uptimeMillis();
         guardCloses = now - guardClosedAt < 6_000 ? guardCloses + 1 : 1;
         guardClosedAt = now;
-        Diag.log(this, "Closed Gate's page in Settings: " + page);
-        performGlobalAction(guardCloses > 2 ? GLOBAL_ACTION_HOME : GLOBAL_ACTION_BACK);
+        Diag.log(this, "Closed Gate's page in Settings: " + what);
+        performGlobalAction(home || guardCloses > 2 ? GLOBAL_ACTION_HOME : GLOBAL_ACTION_BACK);
+        if (now - guardToldAt < 4_000) return;
+        guardToldAt = now;
         Toast.makeText(this, "Gate is protected. To remove it on purpose: Gate, Health, Remove Gate.",
                 Toast.LENGTH_LONG).show();
+    }
+
+    /** Holding both volume keys can bring up a list with Gate in it. A tap there switches it off. */
+    private void guardShortcuts() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !"android".contentEquals(String.valueOf(root.getPackageName()))) return;
+        if (!Keeper.protecting(this)) return;
+        if (GuardedPages.onShortcutList(this, root, shortcutList)) {
+            closeSettings("the accessibility shortcut", false);
+        }
     }
 
     /** Keep's own share screen is in front, not its list of notes. */

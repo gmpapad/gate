@@ -5,6 +5,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 
@@ -73,7 +74,8 @@ final class Sit {
         GateLog.add(c, GateLog.MORNING_DONE, "Morning", null, 0);
         Diag.log(c, "Morning done, the phone is open");
         Vibrator v = c.getSystemService(Vibrator.class);
-        if (v != null) v.vibrate(VibrationEffect.createOneShot(800, VibrationEffect.DEFAULT_AMPLITUDE));
+        if (v != null) v.vibrate(VibrationEffect.createOneShot(800, VibrationEffect.DEFAULT_AMPLITUDE),
+                VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM)); // also with touch buzzing off
         MorningActivity m = MorningActivity.instance;
         if (m != null) m.show();
     }

@@ -33,6 +33,8 @@ public class HomeActivity extends Activity {
 
     /** Going home ends a visit to a chat, also when Gate itself is the home screen. */
     static volatile boolean showing;
+    /** The screen while it is in front. */
+    static HomeActivity instance;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<String[]> apps = new ArrayList<>(); // {package, label, normalized label}
@@ -97,7 +99,7 @@ public class HomeActivity extends Activity {
             }
             capture.setText("");
             if (KeepLink.auto(this)) KeepLink.sendNew(this);
-            refreshInbox();
+            refreshNotes();
         });
         inbox = Ui.secondary(this, "");
         inbox.setOnClickListener(v -> showInbox());
@@ -136,6 +138,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         showing = true;
+        instance = this;
         if (Keeper.armed(this) && !Rules.st(this).getBoolean("askedNotes", false)
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             Rules.st(this).edit().putBoolean("askedNotes", true).apply();
@@ -156,6 +159,7 @@ public class HomeActivity extends Activity {
     @Override
     protected void onPause() {
         showing = false;
+        instance = null;
         handler.removeCallbacks(clockTick);
         super.onPause();
     }
@@ -257,21 +261,12 @@ public class HomeActivity extends Activity {
             fix.setOnClickListener(v -> Ui.start(this, i.fix));
             setup.addView(fix);
         }
-        String note = KeepLink.unsure(this);
-        if (note == null) return;
-        setup.addView(Ui.text(this, "Did \"" + note + "\" arrive in Keep? Gate can't see it there.",
-                15, true, false), Ui.lp(this, 12));
-        LinearLayout row = new LinearLayout(this);
-        for (boolean yes : new boolean[]{true, false}) {
-            Button b = Ui.secondary(this, yes ? "Yes" : "No");
-            b.setOnClickListener(v -> {
-                KeepLink.answer(this, yes);
-                refreshSetup();
-                refreshInbox();
-            });
-            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
-        }
-        setup.addView(row);
+        if (KeepLink.unsure(this) != null) setup.addView(KeepLink.question(this, this::refreshNotes));
+    }
+
+    void refreshNotes() {
+        refreshSetup();
+        refreshInbox();
     }
 
     private volatile boolean appsLoading;

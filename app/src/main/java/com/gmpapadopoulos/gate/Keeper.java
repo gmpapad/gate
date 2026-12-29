@@ -60,6 +60,7 @@ final class Keeper {
     /** Takes the protection off and opens Android's own question whether to uninstall. */
     static void remove(Context c) {
         if (!removalOpen(c)) return;
+        Rules.st(c).edit().remove(PREF_ARMED).apply();
         c.getSystemService(DevicePolicyManager.class).removeActiveAdmin(new ComponentName(c, AdminReceiver.class));
         Diag.log(c, "Uninstall protection taken off, on request");
         // Android needs a moment to take it off.
@@ -113,9 +114,14 @@ final class Keeper {
 
     static void repair(Context c) {
         try {
-            if (!protecting(c)) return;
+            if (removalOpen(c) && !Setup.service(c) && Rules.st(c).getBoolean(PREF_ARMED, false)) {
+                // Switched off on purpose, in the time that is meant for it. Then it stays off.
+                Rules.st(c).edit().remove(PREF_ARMED).apply();
+                Diag.log(c, "Gate was switched off, as asked for a day ahead");
+            }
+            if (!protecting(c) || !armed(c)) return;
             if (!able(c)) {
-                if (armed(c)) tell(c);
+                tell(c);
                 return;
             }
             ContentResolver cr = c.getContentResolver();

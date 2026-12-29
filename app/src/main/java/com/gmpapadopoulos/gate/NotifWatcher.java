@@ -50,10 +50,17 @@ public class NotifWatcher extends NotificationListenerService {
 
     /** Chat -> how many messages its notification held last time. Only in memory. */
     private static final Map<String, Integer> seen = new ConcurrentHashMap<>();
+    /** Chat -> when its newest message was sent. Stays when the notification goes. */
+    private static final Map<String, Long> newest = new ConcurrentHashMap<>();
 
     /** Android often shows the same notification again. Only more messages than before are news. */
     static boolean isNews(int count, Integer before) {
         return before == null || count > before;
+    }
+
+    /** An unread chat that WhatsApp shows again isn't a new message. */
+    static boolean isNewer(long sent, Long before) {
+        return before == null || sent > before;
     }
 
     private static boolean matters(Conv c, Config.Snapshot s) {
@@ -74,7 +81,12 @@ public class NotifWatcher extends NotificationListenerService {
             if (sbn == null || !Config.get(this).messaging(sbn.getPackageName())) return;
             Conv c = read(sbn);
             if (c == null || c.call) return;
-            boolean news = isNews(c.count, seen.put(sbn.getPackageName() + "|" + c.title, c.count));
+            String chat = sbn.getPackageName() + "|" + c.title;
+            boolean news = isNews(c.count, seen.put(chat, c.count));
+            if (c.newest > 0) { // a time says it better than a count
+                Long before = newest.put(chat, c.newest);
+                news = isNewer(c.newest, before);
+            }
             if (news && matters(c, Config.get(this))) {
                 Rules.st(this).edit().putLong("wrote_" + sbn.getPackageName(), sbn.getPostTime()).apply();
             }

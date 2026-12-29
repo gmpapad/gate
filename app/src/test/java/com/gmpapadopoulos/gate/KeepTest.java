@@ -52,4 +52,12 @@ public class KeepTest {
         assertEquals(1, KeepLink.batch(all.subList(0, 1), 100).size()); // one that is too long goes alone
         assertTrue(KeepLink.batch(new ArrayList<>(), 100).isEmpty());
     }
+
+    @Test
+    public void anUnreadChatShownAgainIsNotANewMessage() {
+        assertTrue(NotifWatcher.isNewer(1_000, null));
+        assertTrue(NotifWatcher.isNewer(2_000, 1_000L));
+        assertFalse(NotifWatcher.isNewer(1_000, 1_000L)); // the same one again
+        assertFalse(NotifWatcher.isNewer(500, 1_000L)); // the newest was deleted
+    }
 }

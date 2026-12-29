@@ -2,6 +2,7 @@ package com.gmpapadopoulos.gate;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.Arrays;
@@ -84,12 +85,21 @@ final class GuardedPages {
                     || seen.says(word(c, pkg, "uninstall_application_text"));
             return named && uninstall ? Page.UNINSTALL : null;
         }
-        if (seen.admin || seen.heading && cls.endsWith("DeviceAdminAdd")) return Page.ADMIN;
+        if (seen.admin || seen.heading && cls.endsWith("DeviceAdminAdd") || seen.says(AdminReceiver.WARNING)) {
+            return Page.ADMIN;
+        }
         if (seen.says(word(c, SETTINGS, "accessibility_service_primary_switch_title"))
                 || seen.says(word(c, SETTINGS, "accessibility_shortcut_title"))
                 || seen.says(word(c, SETTINGS, "disable_service_title"))
                 || seen.says("Use Gate")) return Page.ACCESSIBILITY;
-        if (named && seen.says(word(c, SETTINGS, "notification_access_detail_switch"))) return Page.NOTIFICATIONS;
+        // The questions Android asks before it switches one of them off say Gate's name too.
+        if (named && seen.says(word(c, SETTINGS, "notification_access_detail_switch"))
+                || seen.says(word(c, SETTINGS, "notification_listener_disable_modes_warning_summary"))
+                || seen.says(word(c, SETTINGS, "notification_listener_disable_warning_summary"))) {
+            return Page.NOTIFICATIONS;
+        }
+        if (seen.says(word(c, SETTINGS, "zen_modes_access_revoke_warning_dialog_title"))
+                || seen.says(word(c, SETTINGS, "zen_access_revoke_warning_dialog_title"))) return Page.MODES;
         if (named && (seen.says(word(c, SETTINGS, "zen_modes_access_detail_switch"))
                 || seen.says(word(c, SETTINGS, "zen_access_detail_switch")))) return Page.MODES;
         // App info is built with Compose and has no view names, but only it has "Force stop".
@@ -112,8 +122,46 @@ final class GuardedPages {
             case NOTIFICATIONS: return !Setup.notifications(c);
             case MODES: return !Modes.allowed(c);
             case ACCESSIBILITY: return !Setup.service(c);
+            // With the admin on, Android itself refuses to stop or uninstall Gate from there.
+            case APP: return Setup.admin(c) && (appInfoAsked() || !Setup.missing(c).isEmpty());
             default: return false;
         }
+    }
+
+    private static long appInfoAt;
+
+    /** Gate itself is sending you to its App info, for a permission. */
+    static void askAppInfo() {
+        appInfoAt = SystemClock.elapsedRealtime();
+    }
+
+    private static boolean appInfoAsked() {
+        return appInfoAt > 0 && SystemClock.elapsedRealtime() - appInfoAt < 60_000;
+    }
+
+    private static final String[] SHORTCUT_TITLES = {"accessibility_select_shortcut_menu_title",
+            "accessibility_edit_shortcut_menu_button_title", "accessibility_edit_shortcut_menu_volume_title"};
+
+    static boolean isShortcutList(String cls) {
+        return cls.startsWith("com.android.internal.accessibility.");
+    }
+
+    /**
+     * The list that holding both volume keys can bring up, with Gate in it, where a tap switches it
+     * off. Other lists of Android's with Gate in them, like the choice of a home screen, stay open.
+     */
+    static boolean onShortcutList(Context c, AccessibilityNodeInfo root, boolean sure) {
+        Set<String> texts = new HashSet<>();
+        Nodes.find(root, 400, n -> {
+            if (n.getText() != null) texts.add(norm(n.getText()));
+            return false;
+        });
+        if (!texts.contains("gate")) return false;
+        for (String t : SHORTCUT_TITLES) {
+            String s = word(c, "android", t);
+            sure |= s != null && texts.contains(norm(s));
+        }
+        return sure;
     }
 
     private GuardedPages() {}

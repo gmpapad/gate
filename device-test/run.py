@@ -535,14 +535,17 @@ def _():
     shot("keep-asks")
     assert "Asking you" in diag(), diag()
     assert "delta" in sh(f"run-as {GATE} cat files/notes.jsonl")
+    # While the question is open nothing is sent twice
+    capture("echo")
+    time.sleep(3)
+    assert "HomeActivity" in top()[1] and find("2 to send"), texts()
     sh("settings put global fake_keep save")
     tap("No", exact=True)
-    until(lambda: find("to send"), 6, 1, "still to send")
-    capture("echo")
     until(lambda: "delta" in sh("logcat -d -s FAKE") and "echo" in sh("logcat -d -s FAKE"), 20, 1, "both notes")
     until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
     time.sleep(2)
     assert not find("to send") and not find("arrive in Keep"), texts()
+    assert sh("logcat -d -s FAKE").count("keep saved") == 1, "sent more than once"
 
 
 @test("Keep: a sign-in page is not a saved note")
@@ -674,6 +677,54 @@ def _():
     time.sleep(3)
     assert "GateService" in sh("settings get secure enabled_accessibility_services"), "switched off"
     assert not find("Stop Gate") and not find("Turn off Gate"), texts()
+
+
+@test("Deactivate on the admin page never gets as far as OK")
+def _():
+    fresh("14:00")
+    service(False)  # the page can only be reached with Gate out of the way for a moment
+    sh(ADMINS)
+    time.sleep(3)
+    tap("Gate", exact=True)
+    time.sleep(2)
+    until(lambda: "DeviceAdminAdd" in top()[1], 5, 0.5, "the admin page")
+    n = None
+    for _i in range(4):
+        n = find("Deactivate")
+        if n:
+            break
+        sh(f"input swipe {lib.W // 2} {int(lib.H * .75)} {lib.W // 2} {int(lib.H * .35)} 250")
+        time.sleep(0.5)
+    assert n, texts()
+    l, t, r, b = n["b"]
+    sh(f"settings put secure enabled_accessibility_services '{A11Y}'; settings put secure accessibility_enabled 1; "
+       f"input tap {(l + r) // 2} {(t + b) // 2}")
+    time.sleep(6)
+    shot("deactivate")
+    print("   ", top(), texts()[:8])
+    assert not find("After this Gate can be removed"), "the question is still open"
+    assert is_admin(), "the protection is off"
+
+
+@test("The list behind the volume keys doesn't offer Gate")
+def _():
+    fresh("14:00")
+    other = sh("dumpsys accessibility | grep -oE 'com\\.[a-z.]+/[A-Za-z.]+' | sort -u | head -5")
+    print("   others:", other)
+    sh(f"settings put secure accessibility_shortcut_target_service "
+       f"'{A11Y}:com.android.server.accessibility.MagnificationController'")
+    print("   ", sh("su 0 am start -a com.android.internal.intent.action.CHOOSE_ACCESSIBILITY_BUTTON "
+                    "-n android/com.android.internal.accessibility.dialog.AccessibilityShortcutChooserActivity")[:200])
+    time.sleep(0.4)
+    shot("shortcut-list")
+    time.sleep(3)
+    shot("shortcut-list-after")
+    seen, log = texts(), diag(10)
+    sh("settings delete secure accessibility_shortcut_target_service")
+    print("   ", top(), seen[:10])
+    print("   ", log)
+    assert not find("Gate", exact=True), seen
+    sh("input keyevent KEYCODE_BACK")
 
 
 @test("Android itself refuses to uninstall, and an update goes through")

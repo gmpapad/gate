@@ -255,8 +255,9 @@ public class MainActivity extends Activity {
         }
 
         col.addView(Ui.header(this, "Protection"));
-        col.addView(note("Gate can't be uninstalled, stopped or paused, and its pages in Android's Settings stay "
-                + "closed. Removing it on purpose takes a day and starts in Health."));
+        col.addView(note("Android refuses to uninstall or stop Gate, and its pages in Android's Settings stay closed. "
+                + "Removing it on purpose takes a day and starts in Health."
+                + (Keeper.able(this) ? "" : " Safe mode can still leave it off, until you do the one-time computer step.")));
         Button home = Ui.secondary(this, "Use Gate as my home screen");
         home.setOnClickListener(v -> Ui.start(this, new Intent(Settings.ACTION_HOME_SETTINGS)));
         col.addView(home);
@@ -343,8 +344,7 @@ public class MainActivity extends Activity {
             setup.addView(note("If Android calls a setting restricted: App info, three dots at the top right, "
                     + "\"Allow restricted settings\", then try again."));
             Button info = Ui.secondary(this, "Open App info");
-            info.setOnClickListener(v -> Ui.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + getPackageName()))));
+            info.setOnClickListener(v -> openAppInfo());
             setup.addView(info);
         } else {
             setup.addView(note("Everything Gate needs is on."));
@@ -377,11 +377,17 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         if (results.length > 0 && results[0] != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Android didn't allow it. App info, Permissions, Calendar does the same.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Android didn't allow it. Tap Permissions, Calendar here.", Toast.LENGTH_LONG).show();
+            openAppInfo();
         }
         OsDay.load(this, this::refresh);
         refresh();
+    }
+
+    private void openAppInfo() {
+        GuardedPages.askAppInfo();
+        Ui.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:" + getPackageName())));
     }
 
     private void refreshWeek() {

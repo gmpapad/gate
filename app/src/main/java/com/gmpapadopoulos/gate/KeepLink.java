@@ -8,7 +8,10 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import java.time.format.DateTimeFormatter;
@@ -31,7 +34,7 @@ final class KeepLink {
 
     static final String PKG = "com.google.android.keep";
 
-    /** The two ways to save. The one that worked is remembered. */
+    /** The two ways to save. The second is for when you say that the first didn't work. */
     static final String SAVE = "save";
     static final String BACK = "back";
 
@@ -75,6 +78,11 @@ final class KeepLink {
     /** Sends the notes Keep doesn't have yet, in one new note there. True when Keep is on its way up. */
     static boolean sendNew(Activity a) {
         if (pending()) return true;
+        if (unsure(a) != null) { // it may be there already, and would arrive twice
+            Toast.makeText(a, "Saved in Gate. First tell Gate whether the last note arrived in Keep.",
+                    Toast.LENGTH_LONG).show();
+            return false;
+        }
         origin = a.getClass();
         rounds = 0;
         return send(a);
@@ -229,7 +237,8 @@ final class KeepLink {
     private static boolean leaving(AccessibilityService g, AccessibilityNodeInfo root, boolean keepUp) {
         if (root == null) return inPhase() > 8_000 && fail(g, "the screen couldn't be read");
         if (keepUp && holds(root)) {
-            if (SystemClock.elapsedRealtime() - pressedAt < 1_300) return false;
+            // Saving can take a while when Keep has just started.
+            if (SystemClock.elapsedRealtime() - pressedAt < (how.equals(SAVE) ? 2_500 : 1_300)) return false;
             if (presses >= 5) return fail(g, "its screen didn't close");
             how = BACK; // Save did nothing, or the first Back only closed the keyboard
             goBack(g);
@@ -253,7 +262,7 @@ final class KeepLink {
     /** Keep's own list is open. Is the note there? */
     private static boolean looking(AccessibilityService g, AccessibilityNodeInfo root, boolean keepUp) {
         if (keepUp && inPhase() > 600 && lists(root, title) && lists(root, sample)) {
-            Rules.st(g).edit().putString(PREF_PROVEN, version(g)).putString(PREF_HOW, how).apply();
+            Rules.st(g).edit().putString(PREF_PROVEN, version(g)).apply();
             Toast.makeText(g, "Saved to Keep. Gate checked.", Toast.LENGTH_SHORT).show();
             done(g, "saved (" + how + ") and found in its list");
             comeBack(g);
@@ -262,7 +271,7 @@ final class KeepLink {
         if (inPhase() < 7_000) return false;
         Diag.log(g, "Keep: saved (" + how + "), but the note isn't in sight in its list. Asking you");
         ask(g);
-        to(Phase.IDLE);
+        finished();
         comeBack(g);
         return true;
     }
@@ -270,21 +279,27 @@ final class KeepLink {
     private static boolean done(Context c, String what) {
         Diag.log(c, "Keep: " + what);
         Rules.st(c).edit().putLong(Notes.PREF_SENT, upTo).remove(PREF_ASK).remove(Notes.PREF_IN_DOC).apply();
-        to(Phase.IDLE);
-        if (MorningActivity.instance != null) MorningActivity.instance.show();
+        finished();
         if (rounds < 6 && !Notes.unsent(c).isEmpty()) {
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                if (!pending()) send(c);
+                if (!pending() && !Sit.running()) send(c);
             }, 1_200);
         }
         return true;
+    }
+
+    /** Whichever of Gate's screens is in front shows how it went. */
+    private static void finished() {
+        to(Phase.IDLE);
+        if (MorningActivity.instance != null) MorningActivity.instance.show();
+        if (HomeActivity.instance != null) HomeActivity.instance.refreshNotes();
     }
 
     /** The note stays on the "to send" list, so nothing gets lost. */
     private static boolean fail(Context c, String why) {
         Diag.log(c, "Keep: not saved, " + why);
         Toast.makeText(c, "Not in Keep yet: " + why + ". The note is safe in Gate.", Toast.LENGTH_LONG).show();
-        to(Phase.IDLE);
+        finished();
         return true;
     }
 
@@ -298,7 +313,7 @@ final class KeepLink {
     // ---- Asking you, when Gate can't see it itself
 
     private static void ask(Context c) {
-        Rules.st(c).edit().putString(PREF_ASK, title).putLong(PREF_ASK_UP_TO, upTo).putString(PREF_HOW, how).apply();
+        Rules.st(c).edit().putString(PREF_ASK, title).putLong(PREF_ASK_UP_TO, upTo).apply();
     }
 
     /** The title of a note that should be in Keep, but nobody has seen it there yet. Or null. */
@@ -306,7 +321,27 @@ final class KeepLink {
         return pending() ? null : Rules.st(c).getString(PREF_ASK, null);
     }
 
-    static void answer(Context c, boolean there) {
+    /** The question, with its two buttons. done runs after an answer. */
+    static View question(Activity a, Runnable done) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(Ui.text(a, "Did \"" + unsure(a) + "\" arrive in Keep? Gate can't see it there.", 15, true, false),
+                Ui.lp(a, 12));
+        LinearLayout row = new LinearLayout(a);
+        for (boolean yes : new boolean[]{true, false}) {
+            Button b = Ui.secondary(a, yes ? "Yes" : "No");
+            b.setOnClickListener(v -> {
+                answer(a, yes);
+                if (!Notes.unsent(a).isEmpty()) sendNew(a); // again, or what was written since
+                done.run();
+            });
+            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        box.addView(row);
+        return box;
+    }
+
+    private static void answer(Context c, boolean there) {
         SharedPreferences st = Rules.st(c);
         SharedPreferences.Editor e = st.edit().remove(PREF_ASK);
         String used = st.getString(PREF_HOW, SAVE);
