@@ -44,6 +44,7 @@ public class HomeActivity extends Activity {
     private Button inbox;
     private LinearLayout vipRow;
     private LinearLayout setup;
+    private LinearLayout keepBox;
     private LinearLayout todayBox;
     private LinearLayout results;
     private EditText search;
@@ -85,6 +86,9 @@ public class HomeActivity extends Activity {
         // Capture
         col.addView(Ui.header(this, "Capture"));
         col.addView(Ui.text(this, "Had a thought? Put it here instead of opening an app.", 14, false, true));
+        keepBox = new LinearLayout(this);
+        keepBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(keepBox);
         EditText capture = Ui.prose(Ui.field(this, "A thought, a task, an idea", false, false));
         col.addView(capture);
         LinearLayout capRow = new LinearLayout(this);
@@ -151,7 +155,7 @@ public class HomeActivity extends Activity {
             if (showing) refreshToday();
         });
         refreshVips();
-        refreshInbox();
+        refreshNotes();
         loadApps(); // something may have been installed
         handler.post(clockTick);
     }
@@ -261,11 +265,12 @@ public class HomeActivity extends Activity {
             fix.setOnClickListener(v -> Ui.start(this, i.fix));
             setup.addView(fix);
         }
-        if (KeepLink.unsure(this) != null) setup.addView(KeepLink.question(this, this::refreshNotes));
     }
 
+    /** The notes button, and the question whether the last one arrived, right where notes are written. */
     void refreshNotes() {
-        refreshSetup();
+        keepBox.removeAllViews();
+        if (KeepLink.unsure(this) != null) keepBox.addView(KeepLink.question(this, this::refreshNotes));
         refreshInbox();
     }
 

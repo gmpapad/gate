@@ -189,7 +189,7 @@ def _():
     fresh(wait=15)
     launch(IG, "--ez play true")
     gate_up("GateActivity")
-    until(lambda: f"media paused {IG}" in sh("logcat -d -s FAKE"), 8, 1, "media paused")
+    until(lambda: f"media paused {IG}" in sh("logcat -d -s FAKE").lower(), 8, 1, "media paused")
 
 
 @test("Five openings of blocked apps start the break")
@@ -406,7 +406,7 @@ def _():
     assert not find("Sit") or not find("05:00"), texts()
     time.sleep(5)
     write_journal()
-    until(lambda: "keep saved" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the journal")
+    until(lambda: "keep saved" in sh("logcat -d -s FAKE").lower(), 15, 1, "Keep got the journal")
     until(lambda: "MorningActivity" in top()[1], 14, 0.5, "back in the ritual")
     until(lambda: find("in Keep."), 8, 1, "says it is in Keep")
     assert clock_left() == 300, f"the time already ran: {clock_left()}"
@@ -498,7 +498,7 @@ def _():
     sh("input keyevent KEYCODE_ESCAPE")
     time.sleep(0.8)
     tap("Save", exact=True)
-    until(lambda: "guitar" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the note")
+    until(lambda: "guitar" in sh("logcat -d -s FAKE").lower(), 15, 1, "Keep got the note")
     until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
     time.sleep(10)
     n = sh("logcat -d -s FAKE").count("keep saved")
@@ -507,7 +507,7 @@ def _():
     wait_log("found in its list")
     # From now on it knows that this version of Keep works, and doesn't open the list any more
     capture("second")
-    until(lambda: "second" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the second note")
+    until(lambda: "second" in sh("logcat -d -s FAKE").lower(), 15, 1, "Keep got the second note")
     until(lambda: "HomeActivity" in top()[1], 8, 0.5, "back home")
     time.sleep(3)
     assert diag().count("found in its list") == 1, diag()
@@ -520,7 +520,7 @@ def _():
         fresh()
         sh(f"settings put global fake_keep {look}")
         capture(word)
-        until(lambda: word in sh("logcat -d -s FAKE"), 20, 1, f"Keep got the note ({look})")
+        until(lambda: word in sh("logcat -d -s FAKE").lower(), 20, 1, f"Keep got the note ({look})")
         until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
         time.sleep(2)
         n = sh("logcat -d -s FAKE").count("keep saved")
@@ -534,7 +534,7 @@ def _():
     fresh()
     sh("settings put global fake_keep choose")
     capture("charlie")
-    until(lambda: "charlie" in sh("logcat -d -s FAKE"), 20, 1, "Keep got the note")
+    until(lambda: "charlie" in sh("logcat -d -s FAKE").lower(), 20, 1, "Keep got the note")
     until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
     wait_log("found in its list")
 
@@ -548,14 +548,14 @@ def _():
     until(lambda: "HomeActivity" in top()[1] and find("arrive in Keep"), 20, 1, "Gate asks")
     shot("keep-asks")
     assert "Asking you" in diag(), diag()
-    assert "delta" in sh(f"run-as {GATE} cat files/notes.jsonl")
+    assert "delta" in sh(f"run-as {GATE} cat files/notes.jsonl").lower()
     # While the question is open nothing is sent twice
     capture("echo")
     time.sleep(3)
     assert "HomeActivity" in top()[1] and find("2 to send"), texts()
     sh("settings put global fake_keep save")
     tap("No", exact=True)
-    until(lambda: "delta" in sh("logcat -d -s FAKE") and "echo" in sh("logcat -d -s FAKE"), 20, 1, "both notes")
+    until(lambda: "delta" in sh("logcat -d -s FAKE").lower() and "echo" in sh("logcat -d -s FAKE").lower(), 20, 1, "both notes")
     until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
     time.sleep(2)
     assert not find("to send") and not find("arrive in Keep"), texts()
@@ -572,7 +572,7 @@ def _():
     home()
     launch(GATE, cls=".HomeActivity")
     until(lambda: find("to send"), 8, 1, "still to send")
-    assert "foxtrot" not in "\n".join(l for l in diag().splitlines() if "Keep:" in l), "note text in the log"
+    assert "foxtrot" not in "\n".join(l for l in diag().splitlines() if "Keep:" in l).lower(), "note text in the log"
 
 
 # ---- Grey and quiet
@@ -693,6 +693,10 @@ def _():
     time.sleep(3)
     assert "GateService" in sh("settings get secure enabled_accessibility_services"), "switched off"
     assert not find("Stop Gate") and not find("Turn off Gate"), texts()
+    # The shortcut switch on that page needs only one tap, and puts a button for Gate on every screen
+    for k in ("accessibility_button_targets", "accessibility_shortcut_target_service",
+              "accessibility_gesture_targets", "accessibility_qs_targets"):
+        assert GATE not in sh(f"settings get secure {k}"), f"a tap got through to the shortcut: {k}"
 
 
 @test("Deactivate on the admin page never gets as far as OK")

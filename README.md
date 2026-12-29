@@ -17,7 +17,7 @@ A phone that asks what you came for. Personal Android app for a Pixel 7 Pro, And
 - **Travel mode**: 24 hours without message limits, 4 times a month, at most twice in 14 days.
 - **Emergency exit**: everything but feeds for 30 minutes. The wait is 1 minute, then 5, then 10, and it always opens.
 - **Recent apps view**: closed, because it shows every chat and jumps back into it. A switch in the settings brings it back.
-- **Protection**: Gate is a device admin, so Android refuses to uninstall, stop or clear it. Once everything is set up, its pages in Android's Settings (accessibility, admin, notification access, modes, app info, uninstall) are closed at every hour. Updates install as usual. Gate's own settings close late, during any lock and for 10 minutes after Gate stopped you, and asking for them takes 10 minutes. A clock changed by hand is ignored for a day.
+- **Protection**: Gate is a device admin, so Android refuses to uninstall, stop or clear it. Once everything is set up, its pages in Android's Settings (accessibility, admin, notification access, modes, app info, uninstall) are closed at every hour, with an invisible pane against quick taps while Gate checks which page has opened. Updates install as usual. Gate's own settings close late, during any lock and for 10 minutes after Gate stopped you, and asking for them takes 10 minutes. A clock changed by hand is ignored for a day.
 - **Removing it on purpose**: Health, Remove Gate. It takes 24 hours, then there are 30 minutes to do it. Safe mode, a factory reset and a computer always work.
 
 ## Setup

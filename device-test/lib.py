@@ -185,6 +185,8 @@ def fresh(time_="14:00", morning_done=True, admin=True, day=None, **cfg):
               "com.getsomeheadspace.android", "com.android.settings"):
         sh(f"am force-stop {p}")
     sh("run-as com.google.android.keep rm -f shared_prefs/notes.xml; settings delete global fake_keep")
+    for k in ("accessibility_button_targets", "accessibility_shortcut_target_service"):
+        sh(f"settings delete secure {k}")
     set_time(time_, *([day] if day else []))
     day = sh("date +%Y-%m-%d")
     boot = sh("settings get global boot_count")

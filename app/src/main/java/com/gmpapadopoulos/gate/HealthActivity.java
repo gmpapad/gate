@@ -238,6 +238,7 @@ public class HealthActivity extends Activity {
                 : Keeper.protecting(this) ? "closed" : "open until everything is set up");
         line(sb, "Calls", Modes.allCallsRing(this) ? "all ring"
                 : "only some ring, because another mode on your phone, like Bedtime, is stricter");
+        if (Keeper.onShortcut(this)) line(sb, "Accessibility shortcut", "ON FOR GATE, one tap switches it off");
         line(sb, "Switches itself back on", Keeper.able(this) ? "yes" : "no, needs the one-time computer step");
         sb.append('\n');
         String shut = Rules.feedShut(this);

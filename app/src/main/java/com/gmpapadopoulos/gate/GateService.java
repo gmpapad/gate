@@ -22,6 +22,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
 
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -82,6 +83,7 @@ public class GateService extends AccessibilityService {
     private final Toolbar toolbar = new Toolbar();
     private final Set<String> halfNudged = new HashSet<>();
     private Nudge nudge;
+    private Shield shield;
 
     /** The app on screen, its last known activity, and whether Gate is holding a screen over it. */
     private String fg;
@@ -130,6 +132,7 @@ public class GateService extends AccessibilityService {
     private int guardCloses;
     private long guardToldAt;
     private boolean shortcutList;
+    private long shortcutsCheckedAt;
     /** The last screen Android reported in its Settings or its installer. */
     private String guardedCls = "";
 
@@ -153,6 +156,7 @@ public class GateService extends AccessibilityService {
     });
     private final Runnable keepTask = this::watchKeep;
     private final Runnable guardTask = () -> safely("guard Gate's switches", this::guardSettings);
+    private final Runnable shortcutTask = () -> safely("guard the shortcut list", this::guardShortcuts);
 
     private final BroadcastReceiver watcher = new BroadcastReceiver() {
         @Override
@@ -173,6 +177,7 @@ public class GateService extends AccessibilityService {
             Diag.log(this, "Gate service connected" + (lastAlive > 0 && now - lastAlive > 180_000
                     ? ", last seen " + (now - lastAlive) / 60_000 + " min ago" : ""));
             nudge = new Nudge(this, handler);
+            shield = new Shield(this, handler);
             readerThread = new HandlerThread("gate-browser");
             readerThread.start();
             reader = new Handler(readerThread.getLooper());
@@ -211,6 +216,7 @@ public class GateService extends AccessibilityService {
             Diag.log(this, "Gate service stopped");
             Stats.flush(this);
             if (nudge != null) nudge.remove();
+            if (shield != null) shield.down();
             if (readerThread != null) readerThread.quitSafely();
             unregisterReceiver(watcher);
         });
@@ -286,6 +292,7 @@ public class GateService extends AccessibilityService {
             look(true);
             checkBrowser(); // a still page sends no events
             if (fg != null && GuardedPages.HOSTS.contains(fg)) guardSettings();
+            guardShortcuts();
             // WhatsApp shows no notification for a chat that is open, so being in it keeps it going.
             if (fg != null && !blocked && Config.get(this).mode(fg) == Config.PEOPLE && talking(fg)) {
                 talkingUntil.put(fg, SystemClock.elapsedRealtime() + TALK_MS);
@@ -311,6 +318,14 @@ public class GateService extends AccessibilityService {
     }
 
     private void handle(AccessibilityEvent ev, String pkg) {
+        if (ev.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            // A tap on Gate's row in one of Android's lists. Its page is on the way.
+            if (GuardedPages.HOSTS.contains(pkg) && saysGate(ev) && Keeper.protecting(this)) {
+                shield.up(1_500);
+                guardSettings();
+            }
+            return;
+        }
         boolean window = ev.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
         boolean browser = pkg.equals(fg) && Apps.browser(this, pkg);
         // Most events are an app redrawing itself. Those end here.
@@ -335,6 +350,7 @@ public class GateService extends AccessibilityService {
         if (GuardedPages.HOSTS.contains(pkg)) {
             String c = window && ev.getClassName() != null ? ev.getClassName().toString() : "";
             if (!c.isEmpty() && !c.startsWith("android.")) guardedCls = c;
+            if (window && Keeper.protecting(this)) shield.up(500);
             guardSettings();
         }
 
@@ -354,6 +370,11 @@ public class GateService extends AccessibilityService {
         if (KeepLink.pending() && KeepLink.PKG.equals(pkg)) watchKeep();
 
         if (browser) checkBrowserSoon(0);
+    }
+
+    private static boolean saysGate(AccessibilityEvent ev) {
+        for (CharSequence t : ev.getText()) if (t != null && "Gate".contentEquals(t.toString().trim())) return true;
+        return ev.getContentDescription() != null && "Gate".contentEquals(ev.getContentDescription());
     }
 
     private boolean isActivity(String pkg, String cls) {
@@ -1031,19 +1052,30 @@ public class GateService extends AccessibilityService {
     private void guardSettings() {
         long now = SystemClock.uptimeMillis();
         handler.removeCallbacks(guardTask);
-        if (now - guardCheckedAt < 300) { // look again once the page has settled
-            handler.postDelayed(guardTask, 350);
+        if (now - guardCheckedAt < 200) { // look again once the page has settled
+            handler.postDelayed(guardTask, 220);
             return;
         }
         guardCheckedAt = now;
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || !GuardedPages.HOSTS.contains(String.valueOf(root.getPackageName()))) return;
-        if (!Keeper.protecting(this)) return;
+        AccessibilityNodeInfo root = rootOf(GuardedPages.HOSTS);
+        if (root == null || !Keeper.protecting(this)) return;
         GuardedPages.Page page = GuardedPages.showing(this, root, guardedCls);
         if (page == null || GuardedPages.needed(this, page)) return;
-        guardCheckedAt = now - 100; // the page needs a moment to go, but a second try can be quick
+        shield.up(800);
         closeSettings(page.toString(), false);
-        handler.postDelayed(guardTask, 250);
+        handler.postDelayed(guardTask, 300);
+    }
+
+    /** The window of one of these apps, also when a pane of Gate's own or a keyboard is over it. */
+    private AccessibilityNodeInfo rootOf(Set<String> pkgs) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null && root.getPackageName() != null && pkgs.contains(root.getPackageName().toString())) return root;
+        for (AccessibilityWindowInfo w : getWindows()) {
+            root = w.getRoot();
+            if (root != null && root.getPackageName() != null && pkgs.contains(root.getPackageName().toString())
+                    && root.isVisibleToUser()) return root;
+        }
+        return null;
     }
 
     /** One step back, or home when that didn't help. */
@@ -1061,12 +1093,19 @@ public class GateService extends AccessibilityService {
 
     /** Holding both volume keys can bring up a list with Gate in it. A tap there switches it off. */
     private void guardShortcuts() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || !"android".contentEquals(String.valueOf(root.getPackageName()))) return;
-        if (!Keeper.protecting(this)) return;
-        if (GuardedPages.onShortcutList(this, root, shortcutList)) {
-            closeSettings("the accessibility shortcut", false);
+        long now = SystemClock.uptimeMillis();
+        handler.removeCallbacks(shortcutTask);
+        if (now - shortcutsCheckedAt < 250) {
+            handler.postDelayed(shortcutTask, 270);
+            return;
         }
+        shortcutsCheckedAt = now;
+        AccessibilityNodeInfo root = rootOf(Collections.singleton("android"));
+        if (root == null || !Keeper.protecting(this)
+                || !GuardedPages.onShortcutList(this, root, shortcutList)) return;
+        shield.up(800);
+        closeSettings("the accessibility shortcut", false);
+        handler.postDelayed(shortcutTask, 450); // until it is really gone
     }
 
     /** Keep's own share screen is in front, not its list of notes. */
