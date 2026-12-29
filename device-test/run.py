@@ -377,8 +377,11 @@ def write_journal():
     words = " ".join(["word%d" % i for i in range(12)])
     for _i in range(25):  # a slow emulator loses keys
         sh(f"input text '{words.replace(' ', '%s')}%s'", timeout=120)
+        if _i == 6:
+            shot("morning-typing")  # the line being written has to be above the keyboard
         if _i > 8 and find("Enough."):
             break
+    shot("morning-typed")
     sh("input keyevent KEYCODE_ESCAPE")
     time.sleep(1)
     tap("Save and go on", exact=True)
@@ -477,7 +480,8 @@ def capture(word):
         if find(f"{word} thought"):
             break
         sh("input keyevent --longpress " + " ".join(["67"] * 30))
-    assert find(f"{word} thought"), f"couldn't type: {texts()}"
+    assert find(f"{word} thought"), f"couldn't type, or can't see it: {texts()}"
+    shot(f"typed-{word}")
     sh("input keyevent KEYCODE_ESCAPE")
     time.sleep(0.8)
     tap("Save", exact=True)
@@ -673,8 +677,9 @@ def _():
                  "ACTION_NOTIFICATION_LISTENER_SETTINGS", "NOTIFICATION_POLICY_ACCESS_SETTINGS"):
         sh("am force-stop com.android.settings")
         sh(f"am start -a android.settings.{page}")
-        time.sleep(1)
-        stays("com.android.settings", 4)
+        time.sleep(6)
+        assert "Closed Gate's page" not in diag(), f"{page}: {diag()}"
+        assert "launcher" not in top()[0], f"{page}: {top()}"  # the security page belongs to another app
 
 
 @test("Trying quickly ten times doesn't get through to Gate's switch")
@@ -695,9 +700,13 @@ def _():
     fresh("14:00")
     service(False)  # the page can only be reached with Gate out of the way for a moment
     sh(ADMINS)
-    time.sleep(3)
-    tap("Gate", exact=True)
-    time.sleep(2)
+    time.sleep(4)
+    # Not the "Gate" on the notification that says Gate is off
+    row = find("Gate", [n for n in screen() if n["p"] == "com.android.settings"], exact=True)
+    assert row, texts()
+    l, t, r, b = row["b"]
+    time.sleep(6)
+    sh(f"input tap {(l + r) // 2} {(t + b) // 2}")
     until(lambda: "DeviceAdminAdd" in top()[1], 5, 0.5, "the admin page")
     n = None
     for _i in range(4):

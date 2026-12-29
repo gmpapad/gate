@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
@@ -18,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -38,13 +40,31 @@ final class Ui {
     }
 
     /** A scrolling screen that keeps clear of the status bar, navigation bar and keyboard. */
-    static ScrollView screen(Context c, LinearLayout content) {
+    /**
+     * The whole screen. The scrolling part itself gets smaller when the keyboard comes up, because
+     * only then does Android keep the line you are writing in sight.
+     */
+    static View screen(Context c, LinearLayout content) {
         ScrollView sv = new ScrollView(c);
         sv.setFillViewport(true);
         sv.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        insets(sv);
-        return sv;
+        sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t < ob - ot) sv.post(() -> showCursor(sv));
+        });
+        FrameLayout frame = new FrameLayout(c);
+        frame.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+        insets(frame);
+        return frame;
+    }
+
+    private static void showCursor(ScrollView sv) {
+        View f = sv.findFocus();
+        if (f == null) return;
+        Rect line = new Rect();
+        f.getFocusedRect(line); // in a text field, the line with the cursor
+        line.bottom += dp(sv.getContext(), 80); // and the button under it
+        f.requestRectangleOnScreen(line, true);
     }
 
     static void insets(View v) {
