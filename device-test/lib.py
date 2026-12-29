@@ -174,7 +174,7 @@ def service(on=True):
         time.sleep(1.5)
 
 
-def fresh(time_="14:00", morning_done=True, admin=True, **cfg):
+def fresh(time_="14:00", morning_done=True, admin=True, day=None, **cfg):
     """Clean Gate state, service running, home screen showing."""
     # Android restarts Gate at once while it may read notifications, and Gate would then write its
     # old state over the new one.
@@ -185,7 +185,7 @@ def fresh(time_="14:00", morning_done=True, admin=True, **cfg):
               "com.getsomeheadspace.android", "com.android.settings"):
         sh(f"am force-stop {p}")
     sh("run-as com.google.android.keep rm -f shared_prefs/notes.xml; settings delete global fake_keep")
-    set_time(time_)
+    set_time(time_, *([day] if day else []))
     day = sh("date +%Y-%m-%d")
     boot = sh("settings get global boot_count")
     st = "<map><boolean name=\"init\" value=\"true\" />"

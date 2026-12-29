@@ -46,7 +46,8 @@ PAGES = {
 
 
 ADMINS = "am start -n 'com.android.settings/.Settings$DeviceAdminSettingsActivity'"
-PAGES["Uninstall"] = f"am start -a android.intent.action.DELETE -d package:{GATE}"
+# Not as root: Android ignores a request to uninstall that comes from no app at all
+PAGES["Uninstall"] = f"su 2000 am start -a android.intent.action.DELETE -d package:{GATE}"
 HOSTS = ("com.android.settings", "com.google.android.packageinstaller", "com.android.packageinstaller")
 
 
@@ -464,6 +465,24 @@ def _():
 
 # ---- Notes
 
+def capture(word):
+    """Writes a note on Gate's home and saves it. A slow emulator loses keys, so it looks first."""
+    sh(f"am start -n {GATE}/.HomeActivity")
+    gate_up("HomeActivity")
+    for hint in ("A thought, a task", None, None, None):
+        if hint:
+            tap(hint)
+        sh(f"input text '{word}%sthought'")
+        time.sleep(1)
+        if find(f"{word} thought"):
+            break
+        sh("input keyevent --longpress " + " ".join(["67"] * 30))
+    assert find(f"{word} thought"), f"couldn't type: {texts()}"
+    sh("input keyevent KEYCODE_ESCAPE")
+    time.sleep(0.8)
+    tap("Save", exact=True)
+
+
 @test("A captured note lands in Keep once")
 def _():
     fresh()
@@ -481,7 +500,7 @@ def _():
     n = sh("logcat -d -s FAKE").count("keep saved")
     assert n == 1, f"saved {n} times"
     assert not find("to send") and not find("arrive in Keep"), texts()
-    assert "found in its list" in diag(), diag()
+    wait_log("found in its list")
     # From now on it knows that this version of Keep works, and doesn't open the list any more
     capture("second")
     until(lambda: "second" in sh("logcat -d -s FAKE"), 15, 1, "Keep got the second note")
@@ -489,16 +508,6 @@ def _():
     time.sleep(3)
     assert diag().count("found in its list") == 1, diag()
     assert not find("to send"), texts()
-
-
-def capture(word):
-    sh(f"am start -n {GATE}/.HomeActivity")
-    gate_up("HomeActivity")
-    tap("A thought, a task")
-    sh(f"input text '{word}%sthought'")
-    sh("input keyevent KEYCODE_ESCAPE")
-    time.sleep(0.8)
-    tap("Save", exact=True)
 
 
 @test("Keep: without a Save button, and with one that does nothing, going back saves it")
@@ -512,7 +521,7 @@ def _():
         time.sleep(2)
         n = sh("logcat -d -s FAKE").count("keep saved")
         assert n == 1, f"{look}: saved {n} times"
-        assert "found in its list" in diag(), diag()
+        wait_log("found in its list")
         assert not find("to send"), texts()
 
 
@@ -523,7 +532,7 @@ def _():
     capture("charlie")
     until(lambda: "charlie" in sh("logcat -d -s FAKE"), 20, 1, "Keep got the note")
     until(lambda: "HomeActivity" in top()[1], 14, 0.5, "back home")
-    assert "found in its list" in diag(), diag()
+    wait_log("found in its list")
 
 
 @test("Keep: a note that never arrives is noticed, asked about and sent again")
@@ -531,7 +540,8 @@ def _():
     fresh()
     sh("settings put global fake_keep lost")
     capture("delta")
-    until(lambda: "HomeActivity" in top()[1] and find("arrive in Keep"), 30, 1, "Gate asks")
+    wait_log("Asking you", 30)
+    until(lambda: "HomeActivity" in top()[1] and find("arrive in Keep"), 20, 1, "Gate asks")
     shot("keep-asks")
     assert "Asking you" in diag(), diag()
     assert "delta" in sh(f"run-as {GATE} cat files/notes.jsonl")
@@ -641,8 +651,9 @@ def _():
                 stays("com.android.settings", 2)  # the list itself is fine
                 tap("Gate", exact=True)
                 time.sleep(3)
-            closed = "Closed Gate's page in Settings" in diag(6)
+            closed = True
             try:
+                wait_log("Closed Gate's page in Settings", 9)
                 until(lambda: top()[0] not in HOSTS or not find("Gate", exact=True)
                       or name == "Admin" and "DeviceAdminAdd" not in top()[1], 8, 0.5)
             except AssertionError:
@@ -744,11 +755,12 @@ def _():
         m = re.findall(r"_id=(\d+)", uri)
         print("   media:", uri[:200])
         if m:
-            sh(f"am start -a android.intent.action.VIEW -d content://media/external/file/{m[-1]} "
+            sh(f"su 2000 am start -a android.intent.action.VIEW -d content://media/external/file/{m[-1]} "
                f"-t application/vnd.android.package-archive --grant-read-uri-permission")
             time.sleep(7)
             shot("installer")
-            print("   installer:", top(), texts()[:12])
+            said = texts()
+            print("   installer:", top(), said[:12])
             assert "Closed Gate's page" not in diag(), diag()
             home()
 
@@ -762,8 +774,8 @@ def _():
     until(lambda: find("Possible in 24 h 0 min") or find("Possible in 23 h"), 5, 1, "the wait")
     shot("remove-asked")
     sh(PAGES["App info"])
-    time.sleep(3)
-    assert top()[0] != "com.android.settings", "open right after asking"
+    wait_log("Closed Gate's page in Settings", 9)
+    until(lambda: top()[0] != "com.android.settings", 4, 0.5, "closed right after asking")
     fresh("14:00", state=lambda: lock("removal", 25))
     for name in ("App info", "Accessibility"):
         sh("am force-stop com.android.settings")
@@ -776,8 +788,8 @@ def _():
     until(lambda: find("Ask to remove Gate"), 5, 1, "cancelled")
     sh("am force-stop com.android.settings")
     sh(PAGES["App info"])
-    time.sleep(3)
-    assert top()[0] != "com.android.settings", "open after cancelling"
+    wait_log("Closed Gate's page in Settings", 9)
+    until(lambda: top()[0] != "com.android.settings", 4, 0.5, "closed after cancelling")
 
 
 @test("Gate's icon opens its home, and back leaves it")
@@ -1067,7 +1079,10 @@ def _():
     time.sleep(3)
     shot("uninstall-question")
     if NEW:
-        tap("OK", exact=True)
+        n = find("OK", exact=True) or find("Uninstall", exact=True, clickable=True) or find("Uninstall", exact=True)
+        assert n, texts()
+        l, t, r, b = n["b"]
+        sh(f"input tap {(l + r) // 2} {(t + b) // 2}")
         until(lambda: GATE not in sh("pm list packages"), 20, 1, "gone")
 
 
@@ -1116,7 +1131,10 @@ if OLD and NEW:
 
 @test("After a restart Gate is back and a lock goes on")
 def _():
-    fresh(wait=3, morningOn=False, nightOn=False, state=lambda: lock("msg_" + WA, 20))
+    # A restart brings the real time back, so this one test runs in it.
+    now = time.gmtime()
+    fresh(time.strftime("%H:%M", now), day=time.strftime("%Y-%m-%d", now), wait=3, morningOn=False,
+          nightOn=False, state=lambda: lock("msg_" + WA, 20))
     adb("reboot", timeout=120)
     time.sleep(20)
     adb("wait-for-device", timeout=300)

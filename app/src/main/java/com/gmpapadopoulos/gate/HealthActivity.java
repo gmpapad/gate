@@ -97,13 +97,13 @@ public class HealthActivity extends Activity {
         removeBtn.setOnClickListener(v -> {
             if (Keeper.removalOpen(this)) Keeper.remove(this);
             else Keeper.askRemoval(this);
-            refreshRemoval();
+            refreshAll();
         });
         col.addView(removeBtn);
         keepBtn = Ui.secondary(this, "I changed my mind, keep Gate");
         keepBtn.setOnClickListener(v -> {
             Locks.clear(this, Locks.REMOVAL);
-            refreshRemoval();
+            refreshAll();
         });
         col.addView(keepBtn);
 

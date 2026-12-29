@@ -28,6 +28,10 @@ final class GuardedPages {
     static final Set<String> HOSTS = new HashSet<>(Arrays.asList(SETTINGS,
             "com.google.android.packageinstaller", "com.android.packageinstaller"));
 
+    /** Android 17 words its question differently from 15 and 16. */
+    private static final String[] UNINSTALL_TEXTS = {"uninstall_application_text", "uninstall_application_title",
+            "title_uninstall", "button_uninstall"};
+
     private static final Map<String, String> words = new HashMap<>();
 
     /** One of Android's own texts with Gate's name filled in, or null when this version hasn't got it. */
@@ -81,8 +85,8 @@ final class GuardedPages {
         boolean named = seen.says("Gate");
         if (INSTALLERS.contains(pkg)) {
             // Installing an update of Gate shows its name here too, and must always work.
-            boolean uninstall = cls.toLowerCase(Locale.ROOT).contains("uninstall")
-                    || seen.says(word(c, pkg, "uninstall_application_text"));
+            boolean uninstall = cls.toLowerCase(Locale.ROOT).contains("uninstall");
+            for (String t : UNINSTALL_TEXTS) uninstall |= seen.says(word(c, pkg, t));
             return named && uninstall ? Page.UNINSTALL : null;
         }
         if (seen.admin || seen.heading && cls.endsWith("DeviceAdminAdd") || seen.says(AdminReceiver.WARNING)) {
