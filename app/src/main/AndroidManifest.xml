@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Opens Android's own uninstall question when you remove Gate on purpose. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Optional. A walk ends the long break sooner. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-feature
+        android:name="android.hardware.sensor.stepcounter"
+        android:required="false" />
     <!-- Optional. Lets Gate switch itself back on. Granted once with adb. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"

@@ -133,13 +133,4 @@ public class BrowserPaceTest {
         assertNull(Rules.travelBlocked("2026-12-21,2026-12-22", LocalDate.of(2027, 1, 4)));
         assertNotNull(Rules.travelBlocked("2026-10-01,2026-10-02,2026-10-15,2026-10-16", LocalDate.of(2026, 10, 30)));
     }
-
-    @Test
-    public void onlyARealSaveButtonIsPressedInKeep() {
-        assertTrue(KeepLink.isSaveLabel("Save"));
-        assertTrue(KeepLink.isSaveLabel(" SAVE "));
-        assertTrue(KeepLink.isSaveLabel("\u0391\u03c0\u03bf\u03b8\u03ae\u03ba\u03b5\u03c5\u03c3\u03b7"));
-        assertFalse(KeepLink.isSaveLabel("Save this for later"));
-        assertFalse(KeepLink.isSaveLabel(null));
-    }
 }

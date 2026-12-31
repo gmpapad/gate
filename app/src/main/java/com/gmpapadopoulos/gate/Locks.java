@@ -20,6 +20,7 @@ final class Locks {
     static final String SETTINGS = "settings";
     static final String GREY_TEST = "greytest";
     static final String REMOVAL = "removal";
+    static final String WAKE = "wake";
     static final String MESSAGES = "msg_"; // + package
 
     static void start(Context c, String name, long ms) {

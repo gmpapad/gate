@@ -23,6 +23,7 @@ final class GateLog {
     static final String NIGHT_OVERRIDE = "night_override";
     static final String MORNING_DONE = "morning_done";
     static final String MORNING_SKIP = "morning_skip";
+    static final String WAKE_SKIP = "wake_skip";
     static final String EMERGENCY = "emergency";
     static final String ESCAPE = "escape";
     static final String FOCUS = "focus";

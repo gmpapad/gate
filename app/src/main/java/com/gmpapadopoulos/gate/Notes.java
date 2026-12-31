@@ -29,7 +29,7 @@ import java.util.List;
 final class Notes {
 
     static final String PREF_SENT = "notesSentUpTo";
-    /** The last ones went to the Google Doc, not to Keep. */
+    /** From versions up to 0.16. */
     static final String PREF_IN_DOC = "notesInDoc";
     private static final String DOCS_PKG = "com.google.android.apps.docs.editors.docs";
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
@@ -47,7 +47,12 @@ final class Notes {
     static synchronized boolean add(Context c, String source, String text) {
         if (text == null || text.trim().isEmpty()) return false;
         migrate(c);
-        return append(c, System.currentTimeMillis(), source, text.trim());
+        return append(c, now(c), source, text.trim());
+    }
+
+    /** Never earlier than what has been sent, or a note written after a clock change would never go. */
+    private static long now(Context c) {
+        return Math.max(System.currentTimeMillis(), Rules.st(c).getLong(PREF_SENT, 0) + 1);
     }
 
     private static boolean append(Context c, long t, String source, String text) {
@@ -76,7 +81,7 @@ final class Notes {
         migrate(c);
         try {
             JSONObject o = new JSONObject();
-            o.put("t", System.currentTimeMillis());
+            o.put("t", now(c));
             o.put("s", source);
             o.put("x", text.trim());
             o.put("d", day);
@@ -243,19 +248,21 @@ final class Notes {
             body = "No notes yet. Notes from breaks, your inbox and the morning journal land here, "
                     + "each with the time and where it came from.";
         } else if (fresh.isEmpty()) {
-            body = "Everything is sent (" + every.size() + " notes). Last one:\n\n"
+            body = "Nothing is waiting. " + every.size() + " notes are kept here. The last one:\n\n"
                     + format(every.subList(every.size() - 1, every.size()));
         } else {
-            body = fresh.size() + " to send:\n\n" + format(fresh);
+            body = fresh.size() + " waiting:\n\n" + format(fresh);
         }
         AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle("Notes").setMessage(body)
                 .setNegativeButton("Close", null);
         boolean keep = !fresh.isEmpty() && KeepLink.installed(a);
         boolean doc = !fresh.isEmpty() && !Config.docUrl(a).isEmpty();
         if (keep) {
-            b.setPositiveButton("Send to Keep", (d, w) -> KeepLink.sendNew(a));
+            b.setPositiveButton("Send to Keep", (d, w) -> KeepLink.give(a));
         } else if (doc) {
             b.setPositiveButton("Copy and open my Google Doc", (d, w) -> send(a, fresh, onChange));
+        } else if (fresh.isEmpty() && KeepLink.installed(a) && !KeepLink.old(a).isEmpty()) {
+            b.setPositiveButton("Send " + KeepLink.old(a).size() + " older notes to Keep", (d, w) -> KeepLink.giveOld(a));
         }
         if (keep && doc) {
             b.setNeutralButton("Google Doc instead", (d, w) -> send(a, fresh, onChange));
@@ -270,7 +277,7 @@ final class Notes {
 
     private static void send(Activity a, List<Entry> fresh, Runnable onChange) {
         copy(a, format(fresh));
-        Rules.st(a).edit().putLong(PREF_SENT, newest(fresh)).putBoolean(PREF_IN_DOC, true).apply();
+        Rules.st(a).edit().putLong(PREF_SENT, newest(fresh)).remove("keepAt").apply();
         if (onChange != null) onChange.run();
         if (Config.docUrl(a).isEmpty()) {
             Toast.makeText(a, "Copied. Add the link to your doc in Gate settings to open it from here.",

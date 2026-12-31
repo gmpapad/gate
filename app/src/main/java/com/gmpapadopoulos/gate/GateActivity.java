@@ -2,6 +2,7 @@ package com.gmpapadopoulos.gate;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,6 +10,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -28,8 +30,16 @@ public class GateActivity extends Activity {
     static final String SHUT = "shut";
     static final String TIME_UP = "time up";
 
+    /** The three errands. Where the place has a link for them, Gate opens that instead of the feed. */
+    private static final String ANSWER = "Answer someone";
+    private static final String POST = "Post something";
+    private static final String LOOK_UP = "Look something up";
     /** Often the real reason, and a feed is a poor answer to it. */
     private static final String COMPANY = "Want some company";
+
+    static boolean onErrand(String reason) {
+        return ANSWER.equals(reason) || POST.equals(reason) || LOOK_UP.equals(reason);
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -42,6 +52,7 @@ public class GateActivity extends Activity {
     private int secondsLeft;
     private long shownAt;
     private Button openBtn;
+    private EditText what;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -91,6 +102,7 @@ public class GateActivity extends Activity {
         site = in.getStringExtra(EXTRA_SITE);
         label = site != null ? site : Ui.label(this, pkg);
         reason = null;
+        what = null;
         secondsLeft = Config.get(this).waitSec;
         long left = Rules.minutes(Rules.feedLeft(this));
         minutes = (int) Math.min(5, left);
@@ -114,6 +126,8 @@ public class GateActivity extends Activity {
             col.addView(Ui.text(this, "What are you here for?", 27, true, false), Ui.lp(this, 4));
             col.addView(Ui.text(this, left + " of " + Config.get(this).feedMin + " min of feeds left today.",
                     16, false, false), Ui.lp(this, 4));
+            String warning = in.getStringExtra(EXTRA_DETAIL);
+            if (warning != null) col.addView(Ui.text(this, warning, 16, true, false), Ui.lp(this, 4));
             addQuestions(col, left);
         }
 
@@ -154,8 +168,7 @@ public class GateActivity extends Activity {
         LinearLayout calls = new LinearLayout(this);
         calls.setOrientation(LinearLayout.VERTICAL);
         RadioGroup why = new RadioGroup(this);
-        for (String r : new String[]{"Post or reply", "Look something up", COMPANY, "Avoiding something",
-                "Not sure"}) {
+        for (String r : new String[]{ANSWER, POST, LOOK_UP, COMPANY, "Avoiding something", "Not sure"}) {
             RadioButton rb = new RadioButton(this);
             rb.setId(View.generateViewId());
             rb.setText(r);
@@ -167,9 +180,16 @@ public class GateActivity extends Activity {
             RadioButton rb = group.findViewById(id);
             reason = rb == null ? null : rb.getText().toString();
             calls.setVisibility(COMPANY.equals(reason) ? View.VISIBLE : View.GONE);
+            what.setVisibility(LOOK_UP.equals(reason) && Config.direct(site, pkg, Config.DIRECT_SEARCH) != null
+                    ? View.VISIBLE : View.GONE);
             refreshOpen();
         });
         col.addView(why, Ui.lp(this, 12));
+        what = Ui.field(this, "What exactly?", false, false);
+        what.setSingleLine(true);
+        what.setVisibility(View.GONE);
+        what.addTextChangedListener(new MorningActivity.After(t -> refreshOpen()));
+        col.addView(what);
         Ui.addCallButtons(this, calls, this::finish);
         calls.setVisibility(View.GONE);
         col.addView(calls);
@@ -196,10 +216,22 @@ public class GateActivity extends Activity {
             openBtn.setVisibility(View.GONE);
             return;
         }
-        String verb = timeUp ? minutes + " more minutes" : "Open for " + minutes + " min";
+        String verb = timeUp ? minutes + " more minutes"
+                : (link() != null ? ANSWER.equals(reason) ? "Go to messages, " : POST.equals(reason) ? "Write a post, "
+                : "Search, " : "Open for ") + minutes + " min";
         openBtn.setEnabled(secondsLeft <= 0 && (timeUp || reason != null));
         openBtn.setText(secondsLeft > 0 ? "Open (" + secondsLeft + ")"
                 : !timeUp && reason == null ? "Pick a reason above" : verb);
+    }
+
+    /** Straight to messages, a new post or the search results, or null when there is no such way. */
+    private String link() {
+        if (ANSWER.equals(reason)) return Config.direct(site, pkg, Config.DIRECT_MESSAGES);
+        if (POST.equals(reason)) return Config.direct(site, pkg, Config.DIRECT_POST);
+        String q = what == null ? "" : what.getText().toString().trim();
+        if (!LOOK_UP.equals(reason) || q.isEmpty()) return null;
+        String search = Config.direct(site, pkg, Config.DIRECT_SEARCH);
+        return search == null ? null : search + Uri.encode(q);
     }
 
     private void goBack() {
@@ -208,6 +240,8 @@ public class GateActivity extends Activity {
             // Gate now takes the browser off this page: back, or a new tab if that isn't enough.
             GateService.leavingKey = "site:" + site;
             GateService.leavingAt = SystemClock.uptimeMillis();
+            GateService.arrivingPkg = pkg; // the browser coming back isn't an opening
+            GateService.arrivingAt = SystemClock.elapsedRealtime();
         } else if (TIME_UP.equals(kind) || GateService.instance == null || !GateService.instance.goBackTo(pkg)) {
             Ui.home(this);
         }
@@ -226,13 +260,17 @@ public class GateActivity extends Activity {
         long ms = Math.min(minutes * 60_000L, Rules.feedLeft(this));
         GateService.passes.put(key, new GateService.Pass(now, now + ms, reason));
 
-        // The app or page is still there behind this screen, exactly as you left it.
+        // The app or page is still there behind this screen, exactly as you left it. For an errand
+        // Gate goes past it, straight to the place.
         GateService.arrivingPkg = pkg;
         GateService.arrivingAt = now;
+        String link = TIME_UP.equals(kind) ? null : link();
+        boolean straight = link != null && Ui.start(this, new Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
         GateService g = GateService.instance;
         if (g == null) return;
         g.answered();
-        if (site == null) g.arrive(pkg);
+        if (site == null && !straight) g.arrive(pkg);
     }
 }

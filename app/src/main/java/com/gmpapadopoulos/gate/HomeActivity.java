@@ -33,9 +33,6 @@ public class HomeActivity extends Activity {
 
     /** Going home ends a visit to a chat, also when Gate itself is the home screen. */
     static volatile boolean showing;
-    /** The screen while it is in front. */
-    static HomeActivity instance;
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<String[]> apps = new ArrayList<>(); // {package, label, normalized label}
 
@@ -86,9 +83,6 @@ public class HomeActivity extends Activity {
         // Capture
         col.addView(Ui.header(this, "Capture"));
         col.addView(Ui.text(this, "Had a thought? Put it here instead of opening an app.", 14, false, true));
-        keepBox = new LinearLayout(this);
-        keepBox.setOrientation(LinearLayout.VERTICAL);
-        col.addView(keepBox);
         EditText capture = Ui.prose(Ui.field(this, "A thought, a task, an idea", false, false));
         col.addView(capture);
         LinearLayout capRow = new LinearLayout(this);
@@ -102,7 +96,7 @@ public class HomeActivity extends Activity {
                 return;
             }
             capture.setText("");
-            if (KeepLink.auto(this)) KeepLink.sendNew(this);
+            android.widget.Toast.makeText(this, "Saved in Gate", android.widget.Toast.LENGTH_SHORT).show();
             refreshNotes();
         });
         inbox = Ui.secondary(this, "");
@@ -110,6 +104,9 @@ public class HomeActivity extends Activity {
         capRow.addView(saveCap, new LinearLayout.LayoutParams(0, -2, 1f));
         capRow.addView(inbox, new LinearLayout.LayoutParams(0, -2, 1f));
         col.addView(capRow);
+        keepBox = new LinearLayout(this);
+        keepBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(keepBox);
 
         // Basics
         col.addView(Ui.header(this, "Basics"));
@@ -142,7 +139,6 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         showing = true;
-        instance = this;
         if (Keeper.armed(this) && !Rules.st(this).getBoolean("askedNotes", false)
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             Rules.st(this).edit().putBoolean("askedNotes", true).apply();
@@ -163,7 +159,6 @@ public class HomeActivity extends Activity {
     @Override
     protected void onPause() {
         showing = false;
-        instance = null;
         handler.removeCallbacks(clockTick);
         super.onPause();
     }
@@ -180,7 +175,9 @@ public class HomeActivity extends Activity {
         String s;
         if (Rules.nightActive(this)) s = "Night lock until 07:00.";
         else if (Locks.on(this, Locks.BREAK)) s = "Short break, " + Rules.minutes(Locks.left(this, Locks.BREAK)) + " min left.";
-        else if (Rules.morningActive(this)) s = "Morning ritual waiting. Tap here to start.";
+        else if (Rules.morningActive(this)) s = Rules.wakeOver(this) ? "Morning ritual waiting. Tap here to go on."
+                : Rules.wakeStarted(this) ? Rules.minutes(Locks.left(this, Locks.WAKE)) + " min until you write. Put the phone down."
+                : "Good morning. Tap here to start the " + Rules.WAKE_MIN + " minutes.";
         else if (Rules.greyWanted(this)) s = "Winding down. Grey until 08:30.";
         else s = Clock.day().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
         status.setText(s);
@@ -265,13 +262,35 @@ public class HomeActivity extends Activity {
             fix.setOnClickListener(v -> Ui.start(this, i.fix));
             setup.addView(fix);
         }
+        askTaper();
     }
 
-    /** The notes button, and the question whether the last one arrived, right where notes are written. */
-    void refreshNotes() {
-        keepBox.removeAllViews();
-        if (KeepLink.unsure(this) != null) keepBox.addView(KeepLink.question(this, this::refreshNotes));
-        refreshInbox();
+    /** Once a week: a little less feed time? A small step that you choose holds better than a big one. */
+    private void askTaper() {
+        int now = Config.get(this).feedMin;
+        int to = Rules.taperTo(this);
+        if (to == 0 || Rules.morningActive(this) || Rules.late()) return;
+        setup.addView(Ui.text(this, "Feeds took " + Stats.average(this, Stats.FEEDS, 0) / 60_000
+                + " min a day last week. This week " + to + " min a day instead of " + now + "?", 15, true, false),
+                Ui.lp(this, 12));
+        LinearLayout row = new LinearLayout(this);
+        for (int min : new int[]{to, now}) {
+            Button b = Ui.secondary(this, min == to ? "Yes, " + to : "Keep " + now);
+            b.setOnClickListener(v -> {
+                if (min != now) Config.setFeedMin(this, min);
+                Rules.taperAnswered(this);
+                refreshSetup();
+            });
+            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        setup.addView(row);
+    }
+
+    /** The notes button, and what is waiting for Keep, right where notes are written. */
+    private void refreshNotes() {
+        KeepLink.show(this, keepBox);
+        int n = Notes.unsent(this).size();
+        inbox.setText(n == 0 ? "Notes" : "Notes (" + n + ")");
     }
 
     private volatile boolean appsLoading;
@@ -335,12 +354,7 @@ public class HomeActivity extends Activity {
 
     // Capture inbox: notes go to the shared notes log, with a timestamp.
 
-    private void refreshInbox() {
-        int n = Notes.unsent(this).size();
-        inbox.setText(n == 0 ? "Notes" : "Notes (" + n + " to send)");
-    }
-
     private void showInbox() {
-        Notes.showDialog(this, this::refreshInbox);
+        Notes.showDialog(this, this::refreshNotes);
     }
 }

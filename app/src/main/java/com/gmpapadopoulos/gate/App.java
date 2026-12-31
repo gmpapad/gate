@@ -38,5 +38,6 @@ public class App extends Application {
         Modes.tidy(this);
         Keeper.watch(this);
         Keeper.repair(this);
+        Steps.watch(this);
     }
 }

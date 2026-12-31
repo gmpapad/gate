@@ -165,10 +165,10 @@ public class MainActivity extends Activity {
         col.addView(siteTime);
 
         col.addView(Ui.header(this, "Feeds"));
-        col.addView(note("Instagram, YouTube, Vinted and the like, as apps and as sites. The gate asks what you "
+        col.addView(note("Instagram, YouTube, LinkedIn, Vinted and the like, as apps and as sites. The gate asks what you "
                 + "came for and opens for a few minutes. They are shut from 23:00 to 08:30, during focus, and "
                 + "when the day's minutes are used."));
-        col.addView(note("Minutes per day for all feeds together. 0 switches them off."));
+        col.addView(note("Minutes per day for all feeds together. It goes down at any time and up once a week. 0 switches them off."));
         feedMin = number(Config.get(this).feedMin);
         col.addView(feedMin);
         col.addView(note("Seconds to wait before a feed opens"));
@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
 
         col.addView(Ui.header(this, "Messages"));
         col.addView(note("WhatsApp and Messenger open freely, 3 times in 10 minutes. The 4th time shuts them for "
-                + "20 minutes, and feeds with them. Calls always ring. A message from one of your people "
+                + Rules.MSG_LOCK_MIN + " minutes, and feeds with them. Calls always ring. A message from one of your people "
                 + "opens the chat at any time but the night, and never counts."));
         col.addView(note("Your people, one per line, spelled like in your chat list. Add a number with its country "
                 + "code for a call button on Gate's screens."));
@@ -213,10 +213,14 @@ public class MainActivity extends Activity {
 
         col.addView(Ui.header(this, "Rules"));
         rule(col, "Night lock, 03:00 to 07:00. 150 typed words open it early", "nightOn", () -> !Rules.nightActive(this));
-        rule(col, "Morning ritual: write 120 words, then sit for 5 minutes", "morningOn", () -> !Rules.morningActive(this));
-        rule(col, "Fast switching: 5 openings in 3 minutes start a 3 minute break", "loopOn", () -> !Locks.on(this, Locks.BREAK));
+        rule(col, "Morning ritual, 07:00: write 120 words, then sit for 5 minutes", "morningOn", () -> !Rules.morningActive(this));
+        rule(col, "Before that, 30 minutes without the phone. 3 early starts a week", "wakeOn", () -> !Rules.morningActive(this));
+        rule(col, "Breaks: the 4th feed in 10 minutes, or the 6th opening of other apps in 3 minutes, rests the phone "
+                + "for 3 minutes. The 3rd break in an hour takes 20", "loopOn", () -> !Locks.on(this, Locks.BREAK));
         rule(col, "Fast browsing: 10 new tabs or sites in a minute start the same break", "tabsOn", () -> !Locks.on(this, Locks.BREAK));
         rule(col, "Close the recent apps view, which shows every chat and jumps back into it", "recentsOn", () -> true);
+        rule(col, "Feeds get heavier: after 3 minutes each swipe waits a little longer than the last", "dragOn", () -> true);
+        rule(col, "Notifications of feed apps come together at 9:00, 13:00 and 18:00", "batchOn", () -> true);
         rule(col, "Popups while you're in it", "nudgeOn", () -> true);
         rule(col, "Grey screen, 23:00 to 08:30", "grayOn", () -> true);
         rule(col, "Quiet nights, 23:00 to 07:00: notifications stay silent, calls ring", "quietOn", () -> true);
@@ -232,7 +236,7 @@ public class MainActivity extends Activity {
         col.addView(travelInfo);
 
         col.addView(Ui.header(this, "Notes"));
-        rule(col, "Send every note to Google Keep", "keepOn", () -> true);
+        rule(col, "Offer new notes to Google Keep. You press Save there", "keepOn", () -> true);
         notesBtn = Ui.secondary(this, "");
         notesBtn.setOnClickListener(v -> Notes.showDialog(this, this::refresh));
         col.addView(notesBtn);
@@ -320,10 +324,21 @@ public class MainActivity extends Activity {
         Config.savePeopleCombined(this, people.getText().toString());
         Config.setDocUrl(this, docUrl.getText().toString());
         Config.setOsUrl(this, osUrl.getText().toString());
+        int cur = Config.get(this).feedMin;
+        int min = Math.max(0, Math.min(240, Ui.parseInt(feedMin.getText().toString(), cur)));
+        if (min > cur) {
+            if (Rules.canRaise(this)) {
+                Rules.raised(this);
+            } else {
+                min = cur;
+                feedMin.setText(String.valueOf(cur));
+                Toast.makeText(this, "Feed time can go up once a week. Next time from Monday.", Toast.LENGTH_LONG).show();
+            }
+        }
         Config.save(this, sites.getText().toString(), instead.getText().toString(),
                 Math.max(2, Ui.parseInt(threshold.getText().toString(), 10)),
                 Math.max(3, Math.min(120, Ui.parseInt(waitSec.getText().toString(), 15))),
-                Ui.parseInt(feedMin.getText().toString(), Config.DEFAULT_FEED_MIN));
+                min);
     }
 
     // ---- Keeping it up to date
@@ -364,7 +379,7 @@ public class MainActivity extends Activity {
                 : no != null ? no : "4 times a month, at most twice in 14 days.");
 
         int unsent = Notes.unsent(this).size();
-        notesBtn.setText(unsent == 0 ? "Notes" : "Notes (" + unsent + " not in Keep yet)");
+        notesBtn.setText(unsent == 0 ? "Notes" : "Notes (" + unsent + " waiting)");
 
         OsDay od = OsDay.today(this);
         osStatus.setText(!OsDay.allowed(this) ? "Calendar access is off."
@@ -483,6 +498,7 @@ public class MainActivity extends Activity {
             case GateLog.NIGHT_OVERRIDE: return "Night lock opened early";
             case GateLog.MORNING_DONE: return "Morning ritual done";
             case GateLog.MORNING_SKIP: return "Morning skipped";
+            case GateLog.WAKE_SKIP: return "Skipped the 30 minutes";
             case GateLog.EMERGENCY: return "Emergency exit";
             case GateLog.ESCAPE: return "Tried while shut";
             case GateLog.FOCUS: return "Study focus";

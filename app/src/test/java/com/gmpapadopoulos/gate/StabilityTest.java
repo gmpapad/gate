@@ -25,13 +25,13 @@ public class StabilityTest {
     }
 
     @Test
-    public void fiveLaunchesInThreeMinutesReachTheLimit() {
-        assertEquals(Rules.LOOP_LAUNCHES, launches(0, 10_000, 20_000, 30_000, 40_000));
+    public void sixLaunchesInThreeMinutesReachTheLimit() {
+        assertEquals(Rules.LOOP_LAUNCHES, launches(0, 10_000, 20_000, 30_000, 40_000, 50_000));
     }
 
     @Test
-    public void fourLaunchesDoNot() {
-        assertTrue(launches(0, 10_000, 20_000, 30_000) < Rules.LOOP_LAUNCHES);
+    public void fiveLaunchesDoNot() {
+        assertTrue(launches(0, 10_000, 20_000, 30_000, 40_000) < Rules.LOOP_LAUNCHES);
     }
 
     @Test

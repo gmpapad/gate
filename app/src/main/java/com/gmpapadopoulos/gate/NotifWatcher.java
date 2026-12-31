@@ -78,7 +78,11 @@ public class NotifWatcher extends NotificationListenerService {
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         try {
-            if (sbn == null || !Config.get(this).messaging(sbn.getPackageName())) return;
+            if (sbn == null) return;
+            if (!Config.get(this).messaging(sbn.getPackageName())) {
+                batch(sbn);
+                return;
+            }
             Conv c = read(sbn);
             if (c == null || c.call) return;
             String chat = sbn.getPackageName() + "|" + c.title;
@@ -93,6 +97,14 @@ public class NotifWatcher extends NotificationListenerService {
         } catch (Throwable t) {
             Diag.e(this, "read a new notification", t);
         }
+    }
+
+    /** A feed's notification waits for the next of its three times. Android keeps it until then. */
+    private void batch(StatusBarNotification sbn) {
+        if (Config.get(this).mode(sbn.getPackageName()) != Config.WAIT || !Config.flag(this, "batchOn")
+                || !Batch.canWait(sbn)) return;
+        long wait = Batch.waitFrom(Clock.local());
+        if (wait > 0) snoozeNotification(sbn.getKey(), wait);
     }
 
     @Override

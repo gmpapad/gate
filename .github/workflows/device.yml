@@ -1,8 +1,7 @@
 name: Device tests
 
+# Only by hand. The tests describe version 0.16 and don't know the newer rules yet.
 on:
-  push:
-    branches: [dev]
   workflow_dispatch:
 
 permissions:

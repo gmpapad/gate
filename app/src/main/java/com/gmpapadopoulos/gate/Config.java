@@ -27,6 +27,9 @@ final class Config {
     /** Opens freely, even at night (banking, transport, anything you might need at 5 a.m.). */
     static final int ALWAYS = 3;
 
+    private static final String LINKEDIN = "com.linkedin.android";
+    private static final String LINKEDIN_SITE = "linkedin.com";
+
     static final Map<String, Integer> DEFAULT_MODES = new LinkedHashMap<>();
 
     static {
@@ -39,6 +42,7 @@ final class Config {
         DEFAULT_MODES.put("com.einnovation.temu", WAIT);
         DEFAULT_MODES.put("com.zhiliaoapp.musically", WAIT);
         DEFAULT_MODES.put("com.facebook.katana", WAIT);
+        DEFAULT_MODES.put(LINKEDIN, WAIT);
     }
 
     /** Other well-known feeds. Behind the gate unless you choose otherwise. */
@@ -51,7 +55,8 @@ final class Config {
 
     /** Sites on the list from the start, and the ones 0.15 added. */
     private static final String NEW_SITES = "tiktok.com\nfacebook.com\nx.com\nreddit.com\nthreads";
-    static final String DEFAULT_SITES = "instagram.com\nyoutube.com\nyoutu.be\nvinted\ntemu\n" + NEW_SITES;
+    static final String DEFAULT_SITES = "instagram.com\nyoutube.com\nyoutu.be\nvinted\ntemu\n" + NEW_SITES
+            + "\n" + LINKEDIN_SITE;
 
     /** Half an hour in the afternoon and 25 minutes in the evening, together. */
     static final int DEFAULT_FEED_MIN = 55;
@@ -130,6 +135,8 @@ final class Config {
         boolean keepOn;
         boolean nightOn;
         boolean morningOn;
+        boolean wakeOn;
+        boolean dragOn;
         boolean loopOn;
         boolean grayOn;
         boolean quietOn;
@@ -219,6 +226,8 @@ final class Config {
         }
         s.nightOn = p.getBoolean("nightOn", true);
         s.morningOn = p.getBoolean("morningOn", true);
+        s.wakeOn = p.getBoolean("wakeOn", true);
+        s.dragOn = p.getBoolean("dragOn", true);
         s.loopOn = p.getBoolean("loopOn", true);
         s.grayOn = p.getBoolean("grayOn", true);
         s.quietOn = p.getBoolean("quietOn", true);
@@ -321,6 +330,56 @@ final class Config {
         cache = null;
     }
 
+    /** LinkedIn joined the feeds in 0.17, whatever was chosen for it before. */
+    static void addLinkedIn(Context c) {
+        SharedPreferences p = sp(c);
+        SharedPreferences.Editor e = p.edit();
+        String json = p.getString("modes", null);
+        if (json != null) {
+            Map<String, Integer> m = parseModes(json);
+            m.put(LINKEDIN, WAIT);
+            e.putString("modes", new JSONObject(m).toString());
+        }
+        String sites = p.getString("sites", null);
+        if (sites != null && !hasSite(sites, LINKEDIN_SITE)) {
+            e.putString("sites", (sites.trim() + "\n" + LINKEDIN_SITE).trim());
+        }
+        e.apply();
+        cache = null;
+    }
+
+    static boolean hasSite(String sites, String site) {
+        for (String l : sites.split("\n")) if (cleanSite(l).equals(site)) return true;
+        return false;
+    }
+
+    /**
+     * Ways past the feed, straight to what you came for: site, its app if that understands the same
+     * links, messages, a new post, search. A person who needs these places for work can't stay away
+     * from them, but can go in for one thing.
+     */
+    private static final String[][] DIRECT = {
+            {"instagram.com", null, "https://www.instagram.com/direct/inbox/", null,
+                    "https://www.instagram.com/explore/search/keyword/?q="},
+            {LINKEDIN_SITE, LINKEDIN, "https://www.linkedin.com/messaging/",
+                    "https://www.linkedin.com/feed/?shareActive=true",
+                    "https://www.linkedin.com/search/results/all/?keywords="},
+            {"youtube.com", null, null, null, "https://www.youtube.com/results?search_query="},
+            {"x.com", null, "https://x.com/messages", "https://x.com/intent/post", "https://x.com/search?q="},
+            {"reddit.com", null, null, "https://www.reddit.com/submit", "https://www.reddit.com/search/?q="},
+            {"facebook.com", null, null, null, "https://www.facebook.com/search/top/?q="},
+    };
+
+    static final int DIRECT_MESSAGES = 2;
+    static final int DIRECT_POST = 3;
+    static final int DIRECT_SEARCH = 4;
+
+    /** The link for one of the three, or null. site is null for an app. */
+    static String direct(String site, String pkg, int what) {
+        for (String[] d : DIRECT) if (site != null ? d[0].equals(site) : d[1] != null && d[1].equals(pkg)) return d[what];
+        return null;
+    }
+
     /** Settings from before version 0.15 keep their meaning. */
     static void upgrade(Context c) {
         SharedPreferences p = sp(c);
@@ -330,7 +389,7 @@ final class Config {
         if (json != null) {
             // An app you had set to "opens normally" was simply missing from the list.
             Map<String, Integer> m = parseModes(json);
-            for (String k : DEFAULT_MODES.keySet()) m.putIfAbsent(k, OFF);
+            for (String k : DEFAULT_MODES.keySet()) if (!k.equals(LINKEDIN)) m.putIfAbsent(k, OFF);
             e.putString("modes", new JSONObject(m).toString());
         }
         StringBuilder vips = new StringBuilder();
@@ -352,6 +411,11 @@ final class Config {
             e.putString("sites", sb.toString().trim());
         }
         e.apply();
+        cache = null;
+    }
+
+    static void setFeedMin(Context c, int min) {
+        sp(c).edit().putInt("feedMin", min).apply();
         cache = null;
     }
 

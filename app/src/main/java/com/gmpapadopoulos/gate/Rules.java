@@ -22,13 +22,30 @@ final class Rules {
     static final int MORNING_WORDS = 120;
     static final int MEDITATION_MS = 5 * 60_000;
 
+    /** The morning begins with this long without the phone. */
+    static final int WAKE_MIN = 30;
+    static final int WAKE_SKIPS = 3;
+
     static final int BREAK_MIN = 3;
-    static final int LOOP_LAUNCHES = 5;
+    /** The third break within an hour is a long one. */
+    static final int BREAKS = 3;
+    static final long BREAKS_WINDOW_MS = 60 * 60_000L;
+    static final int LONG_BREAK_MIN = 20;
+
+    /** Feeds, apps and sites together: three openings are fine, the fourth starts a break. */
+    static final int FEED_OPENS = 3;
+    static final long FEED_WINDOW_MS = 10 * 60_000L;
+    /** Every other app but messages and the basics: the sixth opening within three minutes. */
+    static final int LOOP_LAUNCHES = 6;
     static final long LOOP_WINDOW_MS = 3 * 60_000L;
 
     static final int MSG_OPENS = 3;
     static final long MSG_WINDOW_MS = 10 * 60_000L;
-    static final int MSG_LOCK_MIN = 20;
+    static final int MSG_LOCK_MIN = 10;
+
+    /** The weekly step down for feeds, and where it ends. */
+    static final int TAPER_MIN = 5;
+    static final int TAPER_FLOOR = 20;
 
     static final int EMERGENCY_MIN = 30;
     /** After Gate stops you, its settings close for a while, so the urge can't switch it off. */
@@ -149,10 +166,19 @@ final class Rules {
 
     // ---- Starting things
 
-    /** why: one line for the break screen. */
-    static void startBreak(Context c, String why) {
-        st(c).edit().putString("breakWhy", why).apply();
-        Locks.start(c, Locks.BREAK, BREAK_MIN * 60_000L);
+    /** why: one line for the break screen. Returns how many minutes it takes. */
+    static int startBreak(Context c, String why) {
+        boolean third = count(c, "breaks", BREAKS_WINDOW_MS, BREAKS) >= BREAKS;
+        int min = third ? LONG_BREAK_MIN : BREAK_MIN;
+        Locks.start(c, Locks.BREAK, min * 60_000L);
+        st(c).edit().putString("breakWhy", third ? "That was the third break within an hour." : why)
+                .putInt("breakMin", min).remove("stepsFrom").remove("stepsDone").apply();
+        Steps.watch(c);
+        return min;
+    }
+
+    static boolean longBreak(Context c) {
+        return Locks.on(c, Locks.BREAK) && st(c).getInt("breakMin", BREAK_MIN) == LONG_BREAK_MIN;
     }
 
     static void startFocus(Context c, int minutes) {
@@ -278,6 +304,37 @@ final class Rules {
         st(c).edit().putString("nightOverride", Clock.today()).apply();
     }
 
+    // The morning starts with half an hour without the phone. The clock starts when you press Start.
+
+    static boolean wakeStarted(Context c) {
+        return Clock.today().equals(st(c).getString("wakeDay", ""));
+    }
+
+    /** The half hour has passed, was skipped, or isn't wanted. */
+    static boolean wakeOver(Context c) {
+        return !Config.get(c).wakeOn || journalDone(c)
+                || Clock.today().equals(st(c).getString("wakeSkipDay", ""))
+                || wakeStarted(c) && !Locks.on(c, Locks.WAKE);
+    }
+
+    static void startWake(Context c) {
+        if (wakeStarted(c)) return;
+        Locks.start(c, Locks.WAKE, WAKE_MIN * 60_000L);
+        st(c).edit().putString("wakeDay", Clock.today()).apply();
+    }
+
+    static int wakeSkipsLeft(Context c) {
+        return week().equals(st(c).getString("wakeSkipWeek", ""))
+                ? Math.max(0, WAKE_SKIPS - st(c).getInt("wakeSkips", 0)) : WAKE_SKIPS;
+    }
+
+    static void skipWake(Context c) {
+        int left = wakeSkipsLeft(c);
+        if (left == 0) return;
+        st(c).edit().putString("wakeSkipWeek", week()).putInt("wakeSkips", WAKE_SKIPS - left + 1)
+                .putString("wakeSkipDay", Clock.today()).apply();
+    }
+
     /** Today's journal is long enough and saved: the first step of the morning. */
     static boolean journalDone(Context c) {
         return journalWords(st(c).getString("journalSaved_" + Clock.today(), "")) >= MORNING_WORDS;
@@ -285,6 +342,29 @@ final class Rules {
 
     static void markMorningDone(Context c) {
         st(c).edit().putString("morningDone", Clock.today()).apply();
+    }
+
+    // ---- Less feed time, one step a week
+
+    /** What this week could be, or 0 when there is nothing to ask. */
+    static int taperTo(Context c) {
+        int now = Config.get(c).feedMin;
+        if (now <= TAPER_FLOOR || week().equals(st(c).getString("taperWeek", ""))
+                || Stats.average(c, Stats.FEEDS, 0) < 0) return 0;
+        return Math.max(TAPER_FLOOR, now - TAPER_MIN);
+    }
+
+    static void taperAnswered(Context c) {
+        st(c).edit().putString("taperWeek", week()).apply();
+    }
+
+    /** The limit goes down at any time, and up once a week. */
+    static boolean canRaise(Context c) {
+        return !week().equals(st(c).getString("raiseWeek", ""));
+    }
+
+    static void raised(Context c) {
+        st(c).edit().putString("raiseWeek", week()).apply();
     }
 
     private static String week() {

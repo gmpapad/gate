@@ -84,6 +84,9 @@ public class GateService extends AccessibilityService {
     private final Set<String> halfNudged = new HashSet<>();
     private Nudge nudge;
     private Shield shield;
+    /** Holds back the next swipe in a feed. */
+    private Shield brake;
+    private long brakeFreeAt;
 
     /** The app on screen, its last known activity, and whether Gate is holding a screen over it. */
     private String fg;
@@ -157,7 +160,6 @@ public class GateService extends AccessibilityService {
         look(false);
         checkBrowser();
     });
-    private final Runnable keepTask = this::watchKeep;
     private final Runnable guardTask = () -> safely("guard Gate's switches", this::guardSettings);
     private final Runnable shortcutTask = () -> safely("guard the shortcut list", this::guardShortcuts);
 
@@ -181,6 +183,7 @@ public class GateService extends AccessibilityService {
                     ? ", last seen " + (now - lastAlive) / 60_000 + " min ago" : ""));
             nudge = new Nudge(this, handler);
             shield = new Shield(this, handler);
+            brake = new Shield(this, handler);
             readerThread = new HandlerThread("gate-browser");
             readerThread.start();
             reader = new Handler(readerThread.getLooper());
@@ -220,6 +223,7 @@ public class GateService extends AccessibilityService {
             Stats.flush(this);
             if (nudge != null) nudge.remove();
             if (shield != null) shield.down();
+            if (brake != null) brake.down();
             if (readerThread != null) readerThread.quitSafely();
             unregisterReceiver(watcher);
         });
@@ -330,10 +334,14 @@ public class GateService extends AccessibilityService {
             }
             return;
         }
+        if (ev.getEventType() == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            drag(pkg);
+            return;
+        }
         boolean window = ev.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
         boolean browser = pkg.equals(fg) && Apps.browser(this, pkg);
         // Most events are an app redrawing itself. Those end here.
-        if (!window && pkg.equals(fg) && !browser && !KeepLink.pending()
+        if (!window && pkg.equals(fg) && !browser
                 && !Apps.isHome(this, pkg) && !GuardedPages.HOSTS.contains(pkg)) return;
         if (window) {
             if (getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
@@ -372,8 +380,6 @@ public class GateService extends AccessibilityService {
                 && !Config.PASS_THROUGH.contains(pkg)) {
             lookSoon(500); // something moves in an app that shouldn't be there
         }
-
-        if (KeepLink.pending() && KeepLink.PKG.equals(pkg)) watchKeep();
 
         if (browser) checkBrowserSoon(0);
     }
@@ -491,6 +497,7 @@ public class GateService extends AccessibilityService {
             }
             return;
         }
+        if (KeepLink.PKG.equals(pkg)) KeepLink.arrived(this);
         blockedSite = null;
         // The browser is still on the page you left it on, until its toolbar says otherwise.
         site = lastSite.get(pkg);
@@ -505,6 +512,7 @@ public class GateService extends AccessibilityService {
     private void leave() {
         endStay();
         if (nudge != null) nudge.remove();
+        if (brake != null) brake.down();
         String was = fg;
         if (was == null || was.isEmpty() || was.equals(getPackageName())) return;
         long now = SystemClock.elapsedRealtime();
@@ -583,56 +591,72 @@ public class GateService extends AccessibilityService {
                 || m == AudioManager.MODE_IN_COMMUNICATION;
     }
 
+    /** What a count can say besides its number: the next opening shuts messages, or starts a break. */
+    private static final int LAST_MESSAGES = -1;
+    private static final int LAST_FEED = -2;
+    private static final int LAST_OTHER = -3;
+
     /**
      * Counts an opening toward the limits, and starts the break or shuts messages when it was one
-     * too many. Not counted: basics, calls, arriving from the gate, a message from your people, and
-     * coming back to a chat from something it led to.
+     * too many. Not counted: the basics, calls, meditation, parts of Android, arriving from the
+     * gate, a message from your people, and coming back to a chat from something it led to.
      */
     private int countOpening(String pkg) {
         Config.Snapshot s = Config.get(this);
-        int mode = Config.NEVER_GATE.contains(pkg) ? Config.OFF : s.mode(pkg);
-        if (mode != Config.WAIT && mode != Config.PEOPLE) return 0;
-        if (Apps.basic(this, pkg) || Locks.on(this, Locks.EMERGENCY)) return 0;
+        if (Config.NEVER_GATE.contains(pkg) || Config.CALLS.contains(pkg) || Config.meditation(pkg)
+                || Apps.system(this, pkg) || Apps.basic(this, pkg) || Locks.on(this, Locks.EMERGENCY)) return 0;
         long now = SystemClock.elapsedRealtime();
         if (pkg.equals(arrivingPkg) && now - arrivingAt < 10_000) {
             arrivingPkg = null;
             return 0;
         }
-        if (mode == Config.PEOPLE) {
-            if (inCall(pkg) || Locks.on(this, Locks.TRAVEL)) return 0;
-            Long left = leftAt.get(pkg);
-            // Back from a link, a photo, the map or the calendar: the same visit. A few times, at most.
-            if (left != null && now - left < SAME_VISIT_MS && (sinceBasic || !sinceHome)
-                    && Rules.count(this, "back_" + pkg, Rules.MSG_WINDOW_MS, 99) <= 4) return 0;
-            if (talking(pkg)) {
-                Stats.add(this, Stats.MESSAGES, 1);
-                return 0;
-            }
-        }
-        int n = countRapid(Ui.label(this, pkg));
-        if (mode == Config.PEOPLE && judge(pkg) == Policy.Act.ALLOW) {
-            Stats.add(this, Stats.MESSAGES, 1);
-            int opens = Rules.count(this, pkg, Rules.MSG_WINDOW_MS, Rules.MSG_OPENS + 1);
-            if (opens > Rules.MSG_OPENS) {
-                Rules.shutMessages(this, pkg);
-                GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, Rules.MSG_LOCK_MIN);
-            } else if (opens == Rules.MSG_OPENS) {
-                return -1; // the last one before it shuts
-            }
-        }
-        return n;
+        int mode = s.mode(pkg);
+        if (mode == Config.PEOPLE) return countMessages(pkg, now);
+        // While everything is shut anyway, a try isn't an opening.
+        Policy.Act act = judge(pkg);
+        if (act == Policy.Act.NIGHT || act == Policy.Act.BREAK || act == Policy.Act.MORNING) return 0;
+        return mode == Config.WAIT ? countFeed(Ui.label(this, pkg)) : countOther(Ui.label(this, pkg));
     }
 
-    /** One opening of something restricted. The fifth within three minutes starts the break. */
-    private int countRapid(String label) {
-        if (!Config.get(this).loopOn || Locks.on(this, Locks.EMERGENCY)) return 0;
-        int n = Rules.count(this, "rapid", Rules.LOOP_WINDOW_MS, Rules.LOOP_LAUNCHES);
-        Diag.log(this, "Opening " + n + " of " + Rules.LOOP_LAUNCHES + " in 3 min: " + label);
-        if (n >= Rules.LOOP_LAUNCHES) {
-            Rules.startBreak(this, "Five openings of feeds or messages within three minutes.");
-            GateLog.add(this, GateLog.LOOP, label, null, Rules.BREAK_MIN);
+    private int countMessages(String pkg, long now) {
+        if (inCall(pkg) || Locks.on(this, Locks.TRAVEL)) return 0;
+        Long left = leftAt.get(pkg);
+        // Back from a link, a photo, the map or the calendar: the same visit. A few times, at most.
+        if (left != null && now - left < SAME_VISIT_MS && (sinceBasic || !sinceHome)
+                && Rules.count(this, "back_" + pkg, Rules.MSG_WINDOW_MS, 99) <= 4) return 0;
+        boolean talking = talking(pkg);
+        if (!talking && judge(pkg) != Policy.Act.ALLOW) return 0;
+        Stats.add(this, Stats.MESSAGES, 1);
+        if (talking) return 0;
+        int opens = Rules.count(this, pkg, Rules.MSG_WINDOW_MS, Rules.MSG_OPENS + 1);
+        if (opens > Rules.MSG_OPENS) {
+            Rules.shutMessages(this, pkg);
+            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), null, Rules.MSG_LOCK_MIN);
         }
-        return n;
+        return opens == Rules.MSG_OPENS ? LAST_MESSAGES : 0;
+    }
+
+    /** One opening of a feed, app or site. The fourth within ten minutes starts a break. */
+    private int countFeed(String label) {
+        if (!Config.get(this).loopOn || Locks.on(this, Locks.EMERGENCY)) return 0;
+        int n = Rules.count(this, "feeds", Rules.FEED_WINDOW_MS, Rules.FEED_OPENS + 1);
+        Diag.log(this, "Feed " + n + " of " + Rules.FEED_OPENS + " in 10 min: " + label);
+        if (n > Rules.FEED_OPENS) takeBreak("Four feeds within ten minutes.", label, null);
+        return n == Rules.FEED_OPENS ? LAST_FEED : 0;
+    }
+
+    /** One opening of any other app. The sixth within three minutes starts a break. */
+    private int countOther(String label) {
+        if (!Config.get(this).loopOn) return 0;
+        int n = Rules.count(this, "others", Rules.LOOP_WINDOW_MS, Rules.LOOP_LAUNCHES);
+        if (n >= Rules.LOOP_LAUNCHES) takeBreak("Six openings within three minutes.", label, null);
+        return n == Rules.LOOP_LAUNCHES - 1 ? LAST_OTHER : 0;
+    }
+
+    private void takeBreak(String why, String label, String detail) {
+        int min = Rules.startBreak(this, why);
+        Diag.log(this, "Break of " + min + " min: " + why);
+        GateLog.add(this, GateLog.LOOP, label, detail, min);
     }
 
     /** After "Open" at the gate the app normally just reappears. If it doesn't, bring it back. */
@@ -659,7 +683,11 @@ public class GateService extends AccessibilityService {
 
     // ---- Acting on it
 
-    /** openings: how many so far, -1 for the last messaging one, 0 when this wasn't a new opening. */
+    private static String warning(int openings) {
+        return openings == LAST_FEED ? "Third time in 10 minutes. The next one starts a break." : null;
+    }
+
+    /** openings: what {@link #countOpening} said, 0 when there is nothing to say. */
     private void enforce(Policy.Act act, int openings, boolean isOpening) {
         String pkg = fg;
         if (act == Policy.Act.ALLOW) {
@@ -701,7 +729,7 @@ public class GateService extends AccessibilityService {
                 showGate(GateActivity.SHUT, pkg, null, label + " is shut.", Rules.feedShut(this));
                 break;
             default:
-                showGate(justEnded(pkg) ? GateActivity.TIME_UP : GateActivity.ASK, pkg, null, null, null);
+                showGate(justEnded(pkg) ? GateActivity.TIME_UP : GateActivity.ASK, pkg, null, null, warning(openings));
         }
         Locks.extend(this, Locks.STOPPED, Rules.STOPPED_MIN * 60_000L);
     }
@@ -885,7 +913,7 @@ public class GateService extends AccessibilityService {
         }
         backTries = 0;
         boolean ended = justEnded(key);
-        if (!ended) countRapid(site);
+        int openings = ended ? 0 : countFeed(site);
         if (Locks.on(this, Locks.BREAK)) {
             enforce(judge(pkg), 0, false);
             return;
@@ -895,7 +923,7 @@ public class GateService extends AccessibilityService {
         blockedSite = site;
         covered = pkg;
         if (shut != null) showGate(GateActivity.SHUT, pkg, site, site + " is shut.", shut);
-        else showGate(ended ? GateActivity.TIME_UP : GateActivity.ASK, pkg, site, null, null);
+        else showGate(ended ? GateActivity.TIME_UP : GateActivity.ASK, pkg, site, null, warning(openings));
         Locks.extend(this, Locks.STOPPED, Rules.STOPPED_MIN * 60_000L);
     }
 
@@ -934,14 +962,13 @@ public class GateService extends AccessibilityService {
         if (n == 0 || !s.tabsOn || Locks.on(this, Locks.EMERGENCY)) return false;
         if (n >= TabPace.LIMIT) {
             pace.clear();
-            Rules.startBreak(this, "Ten new tabs or sites within a minute. That's scanning, not reading.");
-            GateLog.add(this, GateLog.LOOP, Ui.label(this, pkg), n + " pages in a minute", Rules.BREAK_MIN);
+            takeBreak("Ten new tabs or sites within a minute.", Ui.label(this, pkg), n + " pages in a minute");
             enforce(judge(pkg), 0, false);
             return true;
         }
         if (n >= TabPace.WARN && s.nudgeOn) {
             nudge.show(Ui.label(this, pkg), n + " pages in a minute.",
-                    "At " + TabPace.LIMIT + " the phone takes a 3 minute break. Pick one and read it.", false, false);
+                    "At " + TabPace.LIMIT + " the phone takes a break. Pick one and read it.", false, false);
         }
         return false;
     }
@@ -997,13 +1024,30 @@ public class GateService extends AccessibilityService {
     private void openingNudge(String pkg, int openings) {
         if (!Config.get(this).nudgeOn) return;
         String label = Ui.label(this, pkg);
-        if (openings == -1) {
+        if (openings == LAST_MESSAGES) {
             nudge.show(label, "Third time in 10 minutes.", "Opening " + label + " again shuts it for "
                     + Rules.MSG_LOCK_MIN + " minutes. If you want to talk to someone, call them.", true, true);
-        } else if (openings == Rules.LOOP_LAUNCHES - 1) {
-            nudge.show(label, "Four openings in 3 minutes.",
-                    "One more starts a 3 minute break. What did you pick up the phone for?", false, true);
+        } else if (openings == LAST_FEED || openings == LAST_OTHER) {
+            nudge.show(label, openings == LAST_FEED ? "Third time in 10 minutes." : "Five openings in 3 minutes.",
+                    "The next one starts a break. What did you pick up the phone for?", false, true);
         }
+    }
+
+    /**
+     * Each swipe in a feed holds back the next one, a little longer the longer you are in it. Not
+     * when you came to answer, post or look something up.
+     */
+    private void drag(String pkg) {
+        if (!pkg.equals(fg) || blocked || brake == null || !Config.get(this).dragOn) return;
+        long up = SystemClock.uptimeMillis();
+        if (up < brakeFreeAt) return;
+        String feed = openFeed();
+        Pass p = feed == null ? null : passes.get(feed);
+        if (p == null || GateActivity.onErrand(p.reason)) return;
+        long wait = Drag.after(SystemClock.elapsedRealtime() - p.start);
+        if (wait == 0) return;
+        brakeFreeAt = up + wait + Drag.GAP_MS;
+        brake.up(wait);
     }
 
     /** Halfway through a feed, and during long stays in messages, the browser and Claude. */
@@ -1032,7 +1076,7 @@ public class GateService extends AccessibilityService {
                         : "Still on what you opened it for?", messaging, false);
     }
 
-    // ---- Recents, Gate's pages in Settings, Keep
+    // ---- Recents, Gate's pages in Settings
 
     /**
      * The recent-apps view shows a live picture of every app, chats included, and jumps straight
@@ -1125,18 +1169,5 @@ public class GateService extends AccessibilityService {
         shield.up(800);
         closeSettings("the accessibility shortcut", false);
         handler.postDelayed(shortcutTask, 450); // until it is really gone
-    }
-
-    /** Keep's own share screen is in front, not its list of notes. */
-    boolean inShareScreen() {
-        return KeepLink.PKG.equals(fg) && fgCls.toLowerCase(Locale.ROOT).contains("share");
-    }
-
-    /** While a note is on its way to Keep. At any other time Gate doesn't read Keep. */
-    void watchKeep() {
-        handler.removeCallbacks(keepTask);
-        safely("save in Keep", () -> {
-            if (!KeepLink.advance(this)) handler.postDelayed(keepTask, 400);
-        });
     }
 }

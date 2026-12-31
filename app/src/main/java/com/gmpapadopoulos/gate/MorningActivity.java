@@ -23,15 +23,25 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
 /**
- * Before the phone opens up, one step after the other. First write 120 words and save them. Then
- * sit for five minutes, with Headspace, Calm or nothing. The second step doesn't exist until the
- * first is done, so the time can't run while you write.
+ * Before the phone opens up, one step after the other. Half an hour without the phone, on a clock
+ * that starts when you press Start and runs on wherever the phone is. Then write 120 words and save
+ * them. Then sit for five minutes, with Headspace, Calm or nothing. Each step only exists once the
+ * one before it is done.
  */
 public class MorningActivity extends Activity {
 
-    private static final int WRITE = 1;
-    private static final int SIT = 2;
-    private static final int OPEN = 3;
+    static final int START = 1;
+    static final int WAIT = 2;
+    static final int WRITE = 3;
+    static final int SIT = 4;
+    static final int OPEN = 5;
+
+    /** Which step it is. All it depends on is passed in, so it can be tested. */
+    static int stepAt(boolean morning, boolean wakeOver, boolean wakeStarted, boolean journalDone) {
+        if (!morning) return OPEN;
+        if (!wakeOver) return wakeStarted ? WAIT : START;
+        return journalDone ? SIT : WRITE;
+    }
 
     /** The screen while it is in front, so it can follow what happens in {@link Sit}. */
     static MorningActivity instance;
@@ -44,17 +54,24 @@ public class MorningActivity extends Activity {
     private TextView journalCount;
     private Button next;
     private TextView timer;
-    private TextView keepState;
     private Button startBtn;
-    private Button again;
-    private LinearLayout ask;
+    private LinearLayout keepBox;
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (step != SIT) return;
-            if (Sit.done(MorningActivity.this)) Sit.finish(MorningActivity.this);
-            else refreshSit();
+            if (step == SIT) {
+                if (Sit.done(MorningActivity.this)) Sit.finish(MorningActivity.this);
+                else refreshSit();
+            } else if (step == WAIT) {
+                if (Rules.wakeOver(MorningActivity.this)) {
+                    show(); // on to writing
+                    return;
+                }
+                countDown(Locks.left(MorningActivity.this, Locks.WAKE));
+            } else {
+                return;
+            }
             handler.postDelayed(this, 1000);
         }
     };
@@ -97,7 +114,8 @@ public class MorningActivity extends Activity {
 
     /** Draws the step you are at. Called whenever that may have changed. */
     void show() {
-        int now = !Rules.morningActive(this) ? OPEN : Rules.journalDone(this) ? SIT : WRITE;
+        int now = stepAt(Rules.morningActive(this), Rules.wakeOver(this), Rules.wakeStarted(this),
+                Rules.journalDone(this));
         if (now == OPEN && step != SIT && step != OPEN) { // nothing to do here any more
             finish();
             return;
@@ -111,25 +129,82 @@ public class MorningActivity extends Activity {
             LinearLayout col = Ui.column(this);
             col.addView(Ui.text(this, Clock.day().format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)),
                     15, false, true));
-            if (step == WRITE) writeStep(col);
+            if (step == START) startStep(col);
+            else if (step == WAIT) waitStep(col);
+            else if (step == WRITE) writeStep(col);
             else if (step == SIT) sitStep(col);
             else openStep(col);
             setContentView(Ui.screen(this, col));
         }
         if (step == WRITE) {
             refreshWrite();
-        } else if (step == SIT) {
+        } else if (step == SIT || step == WAIT) {
             handler.removeCallbacks(tick);
             tick.run();
         } else {
             dark(false);
+            if (step == OPEN) KeepLink.show(this, keepBox);
         }
+    }
+
+    // ---- First, half an hour without the phone
+
+    private void startStep(LinearLayout col) {
+        col.addView(Ui.text(this, "Good morning.", 28, true, false));
+        col.addView(Ui.text(this, "Press Start and put the phone down for " + Rules.WAKE_MIN + " minutes. The clock "
+                + "runs on with the screen off, in another room, wherever the phone is. After that you write, "
+                + "then you sit, then it opens.", 16, false, false));
+        Button start = Ui.primary(this, "Start the " + Rules.WAKE_MIN + " minutes");
+        start.setOnClickListener(v -> {
+            Rules.startWake(this);
+            show();
+        });
+        col.addView(start, Ui.lp(this, 24));
+        bypass(col);
+        others(col);
+    }
+
+    private void waitStep(LinearLayout col) {
+        col.addView(Ui.text(this, "Put the phone down.", 28, true, false));
+        timer = Ui.text(this, "", 56, true, false);
+        col.addView(timer, Ui.lp(this, 12));
+        col.addView(Ui.text(this, "Then you write. The clock runs without you looking at it, and the phone won't "
+                + "call you back. Calls, SMS, alarms, calendar, maps and camera work.", 16, false, false));
+        String instead = Ui.instead(this);
+        if (!instead.isEmpty()) col.addView(Ui.text(this, "Meanwhile: " + instead, 16, false, false), Ui.lp(this, 8));
+        bypass(col);
+        others(col);
+    }
+
+    /** Three times a week the writing can start right away. */
+    private void bypass(LinearLayout col) {
+        int left = Rules.wakeSkipsLeft(this);
+        Button b = Ui.secondary(this, left == 0 ? "No more early starts this week. Three new ones on Monday."
+                : "Write now instead (" + left + " of " + Rules.WAKE_SKIPS + " left this week)");
+        b.setEnabled(left > 0);
+        b.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Skip the " + Rules.WAKE_MIN + " minutes today?")
+                .setMessage("Writing and sitting still come first. After this you have " + (left - 1)
+                        + " left this week.")
+                .setPositiveButton("Write now", (d, w) -> {
+                    Rules.skipWake(this);
+                    GateLog.add(this, GateLog.WAKE_SKIP, "Morning", null, 0);
+                    show();
+                })
+                .setNegativeButton("Keep waiting", null)
+                .show());
+        col.addView(b, Ui.lp(this, 28));
+    }
+
+    private void countDown(long ms) {
+        long sec = Math.max(0, ms + 999) / 1000;
+        timer.setText(String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60));
     }
 
     // ---- Step 1
 
     private void writeStep(LinearLayout col) {
-        col.addView(Ui.text(this, "Good morning.", 28, true, false));
+        col.addView(Ui.text(this, "Now write.", 28, true, false));
         col.addView(Ui.text(this, "First write, then sit for five minutes, then the phone opens. Calls, SMS, "
                 + "alarms, calendar, maps and camera already work.", 15, false, true));
 
@@ -180,7 +255,6 @@ public class MorningActivity extends Activity {
             return false;
         }
         st.edit().putString("journalSaved_" + day, text).apply();
-        if (KeepLink.auto(this)) KeepLink.sendNew(this);
         return true;
     }
 
@@ -216,34 +290,16 @@ public class MorningActivity extends Activity {
             refreshSit();
         });
         col.addView(startBtn);
-        keepState = Ui.text(this, "", 13, false, true);
-        col.addView(keepState, Ui.lp(this, 12));
-        again = Ui.secondary(this, "Send it to Keep again");
-        again.setOnClickListener(v -> KeepLink.sendNew(this));
-        col.addView(again);
-        ask = new LinearLayout(this);
-        ask.setOrientation(LinearLayout.VERTICAL);
-        col.addView(ask);
+        col.addView(Ui.text(this, "Your journal is saved in Gate."
+                + (KeepLink.on(this) ? " You can send it to Keep at the end." : ""), 13, false, true), Ui.lp(this, 12));
         others(col);
     }
 
     private void refreshSit() {
-        long sec = Math.max(0, Rules.MEDITATION_MS - Sit.ms(this) + 999) / 1000;
-        timer.setText(String.format(Locale.ROOT, "%02d:%02d", sec / 60, sec % 60));
+        countDown(Rules.MEDITATION_MS - Sit.ms(this));
         boolean on = Sit.running();
         startBtn.setText(on ? "Pause" : Sit.ms(this) > 0 ? "Go on in silence" : "Sit in silence");
         dark(on);
-        boolean waiting = KeepLink.auto(this) && !Notes.unsent(this).isEmpty();
-        keepState.setText(!KeepLink.auto(this) ? "Your journal is in Gate's notes."
-                : KeepLink.pending() ? "Your journal is on its way to Keep."
-                : waiting ? "Your journal is in Gate, but not in Keep yet."
-                : st.getBoolean(Notes.PREF_IN_DOC, false) ? "Your journal is in Gate and on your clipboard for the doc."
-                : "Your journal is in Gate and in Keep.");
-        boolean unsure = KeepLink.unsure(this) != null;
-        keepState.setVisibility(unsure ? View.GONE : View.VISIBLE);
-        again.setVisibility(waiting && !unsure && !on && !KeepLink.pending() ? View.VISIBLE : View.GONE);
-        if (unsure && ask.getChildCount() == 0) ask.addView(KeepLink.question(this, this::refreshSit));
-        if (!unsure) ask.removeAllViews();
     }
 
     /** Keeps the screen on while you sit in silence, as dim as it goes. */
@@ -270,15 +326,18 @@ public class MorningActivity extends Activity {
             finish();
         });
         col.addView(go, Ui.lp(this, 24));
+        keepBox = new LinearLayout(this);
+        keepBox.setOrientation(LinearLayout.VERTICAL);
+        col.addView(keepBox, Ui.lp(this, 8));
     }
 
-    // ---- In both steps
+    // ---- In every step
 
     private void others(LinearLayout col) {
         Button phone = Ui.secondary(this, "Phone");
         phone.setOnClickListener(v -> Ui.dial(this, null));
         col.addView(phone, Ui.lp(this, 28));
-        Button skip = Ui.secondary(this, Rules.canSkip(this) ? "Skip today (one skip per week)"
+        Button skip = Ui.secondary(this, Rules.canSkip(this) ? "Skip all of it today (one skip per week)"
                 : "This week's skip is used. The next one comes on Monday.");
         skip.setEnabled(Rules.canSkip(this));
         skip.setOnClickListener(v -> askSkip());
@@ -296,7 +355,7 @@ public class MorningActivity extends Activity {
                     // Saved already, or nothing written: nothing left to save.
                     String text = st.getString("journal_" + day, "").trim();
                     if (!text.equals(st.getString("journalSaved_" + day, ""))) save(" (skipped: " + reasons[which] + ")");
-                    if (!KeepLink.pending()) Ui.home(this);
+                    Ui.home(this);
                     finish();
                 })
                 .setNegativeButton("Cancel", null)

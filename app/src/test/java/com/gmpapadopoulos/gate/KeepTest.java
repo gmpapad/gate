@@ -23,23 +23,6 @@ public class KeepTest {
     }
 
     @Test
-    public void saveIsRecognisedHoweverItIsWritten() {
-        for (String s : new String[]{"Save", "SAVE", " save ", "Save note", "Αποθήκευση", "ΑΠΟΘΗΚΕΥΣΗ", "Done"}) {
-            assertTrue(s, KeepLink.isSaveLabel(s));
-        }
-        for (String s : new String[]{"Saved searches", "Cancel", "", "Savings", "I want to save this thought for later"}) {
-            assertFalse(s, KeepLink.isSaveLabel(s));
-        }
-        assertFalse(KeepLink.isSaveLabel(null));
-    }
-
-    @Test
-    public void theFirstWordsIdentifyANote() {
-        assertEquals("buy strings", KeepLink.sample("  buy strings\nand a tuner"));
-        assertEquals(24, KeepLink.sample("a thought that is longer than one line of a card").length());
-    }
-
-    @Test
     public void aLongBacklogGoesInSeveralNotesOldestFirst() {
         List<Notes.Entry> all = new ArrayList<>();
         all.add(note(3, 9_000));
