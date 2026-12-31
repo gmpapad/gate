@@ -276,6 +276,7 @@ public class GateService extends AccessibilityService {
         // Unlocking straight into an app is an opening too, unless the screen was off for a moment.
         if (off < 30_000 || fg == null) return;
         leave();
+        before = null;
         sinceHome = true;
         fg = "";
     }
@@ -310,7 +311,7 @@ public class GateService extends AccessibilityService {
             if (fg != null && GuardedPages.HOSTS.contains(fg)) guardSettings();
             guardShortcuts();
             // WhatsApp shows no notification for a chat that is open, so being in it keeps it going.
-            if (fg != null && !blocked && Config.get(this).mode(fg) == Config.PEOPLE && talking(fg)) {
+            if (fg != null && !blocked && Config.get(this).messaging(fg) && talking(fg)) {
                 talkingUntil.put(fg, SystemClock.elapsedRealtime() + TALK_MS);
             }
             stopLeftovers();
@@ -483,6 +484,10 @@ public class GateService extends AccessibilityService {
         if (pkg.equals(fg)) {
             boolean moved = !cls.isEmpty() && !cls.equals(fgCls);
             if (!cls.isEmpty()) fgCls = cls;
+            if (pkg.equals(getPackageName()) && HomeActivity.showing) { // from one of Gate's screens to its home
+                sinceHome = true;
+                before = null;
+            }
             if (blocked || moved && Config.get(this).mode(pkg) == Config.PEOPLE) enforce(judge(pkg), 0, false);
             return;
         }
@@ -528,6 +533,7 @@ public class GateService extends AccessibilityService {
         String feed = openFeed();
         if (feed != null) maybePlaying.put(feed, was);
         if (!blocked && Config.MESSAGING.contains(was) && Config.get(this).mode(was) != Config.PEOPLE) {
+            if (NotifWatcher.personWrote(this, was) != null) talkingUntil.put(was, now + TALK_MS);
             Rules.st(this).edit().putLong("read_" + was, System.currentTimeMillis()).apply();
         }
         if (Config.get(this).mode(was) == Config.PEOPLE) {

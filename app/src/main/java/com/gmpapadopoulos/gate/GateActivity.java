@@ -263,6 +263,7 @@ public class GateActivity extends Activity {
     }
 
     private void open() {
+        if (isFinishing()) return; // a double tap
         if (Rules.feedShut(this) != null) { // it closed while this screen was open
             refreshOpen();
             return;

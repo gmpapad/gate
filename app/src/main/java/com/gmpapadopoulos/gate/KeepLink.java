@@ -59,6 +59,7 @@ final class KeepLink {
 
     /** The same notes as last time, because they didn't arrive. */
     static void again(Activity a) {
+        if (justShared()) return;
         SharedPreferences st = Rules.st(a);
         st.edit().putLong(Notes.PREF_SENT, st.getLong(BEFORE, 0)).remove(AT).apply();
         give(a);
@@ -77,10 +78,14 @@ final class KeepLink {
         return l;
     }
 
+    /** A double tap would send it twice. */
+    private static boolean justShared() {
+        return SystemClock.uptimeMillis() - sharedAt < 2_000;
+    }
+
     private static void share(Activity a, List<Notes.Entry> l, boolean old) {
-        long up = SystemClock.uptimeMillis();
-        if (l.isEmpty() || up - sharedAt < 2_000) return; // a double tap would send it twice
-        sharedAt = up;
+        if (l.isEmpty() || justShared()) return;
+        sharedAt = SystemClock.uptimeMillis();
         String day = Clock.local().format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
         String title = (l.size() == 1 ? l.get(0).source : old ? "Older Gate notes" : "Gate notes") + ", " + day;
         String body = l.size() == 1 ? l.get(0).text : Notes.format(l);
@@ -99,7 +104,8 @@ final class KeepLink {
         SharedPreferences.Editor e = st.edit();
         long now = System.currentTimeMillis();
         if (old) {
-            e.putLong(OLD_FROM, Notes.newest(l));
+            // The last part stays on offer until you say "Leave them".
+            if (l.size() < old(a).size()) e.putLong(OLD_FROM, Notes.newest(l));
         } else {
             // Several in a row, like a long backlog, are sent again together.
             long ago = now - st.getLong(AT, 0);

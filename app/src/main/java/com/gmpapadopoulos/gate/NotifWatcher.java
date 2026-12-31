@@ -3,6 +3,8 @@ package com.gmpapadopoulos.gate;
 import android.app.Notification;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -75,6 +77,7 @@ public class NotifWatcher extends NotificationListenerService {
         Keeper.watch(this);
         RepairReceiver.arm(this);
         try {
+            visible.clear();
             for (StatusBarNotification sbn : getActiveNotifications()) visible.add(sbn.getKey());
         } catch (Throwable t) {
             Diag.e(this, "read notifications", t);
@@ -107,17 +110,26 @@ public class NotifWatcher extends NotificationListenerService {
 
     /** Feed notifications you can see already. What changes in them comes straight through. */
     private static final Set<String> visible = ConcurrentHashMap.newKeySet();
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     /** A feed's notification waits for the next of its three times. Android keeps it until then. */
     private void batch(StatusBarNotification sbn) {
         if (Config.get(this).mode(sbn.getPackageName()) != Config.WAIT || !Config.flag(this, "batchOn")) return;
         long wait = Batch.waitFrom(Clock.local());
-        if (wait == 0 || visible.contains(sbn.getKey()) || !Batch.canWait(sbn)
-                || isSummary(sbn) && hasVisibleChild(sbn)) {
+        if (wait == 0 || visible.contains(sbn.getKey()) || !Batch.canWait(sbn)) {
             visible.add(sbn.getKey());
-            return;
+        } else if (isSummary(sbn)) {
+            // A group's heading can come before what is in it. A moment later it is clear what that is.
+            handler.postDelayed(() -> {
+                try {
+                    if (!hasVisibleChild(sbn)) snoozeNotification(sbn.getKey(), wait);
+                } catch (Throwable t) {
+                    Diag.e(this, "put off a group of notifications", t);
+                }
+            }, 600);
+        } else {
+            snoozeNotification(sbn.getKey(), wait);
         }
-        snoozeNotification(sbn.getKey(), wait);
     }
 
     private static boolean isSummary(StatusBarNotification sbn) {

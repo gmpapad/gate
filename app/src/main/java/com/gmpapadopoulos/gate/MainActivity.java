@@ -2,6 +2,7 @@ package com.gmpapadopoulos.gate;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -334,6 +335,13 @@ public class MainActivity extends Activity {
     private boolean saveFeedMin() {
         int cur = Config.get(this).feedMin;
         int want = Math.max(0, Math.min(240, Ui.parseInt(feedMin.getText().toString(), cur)));
+        if (cur - want > Rules.RAISE_MIN) { // perhaps a digit is missing, and the way back is slow
+            new AlertDialog.Builder(this).setTitle("From " + cur + " to " + want + " minutes a day?")
+                    .setMessage("It only goes back up by " + Rules.RAISE_MIN + " minutes a week.")
+                    .setPositiveButton("Yes, " + want, (d, w) -> Config.setFeedMin(this, want))
+                    .setNegativeButton("Keep " + cur, (d, w) -> feedMin.setText(String.valueOf(cur))).show();
+            return false;
+        }
         int min = want <= cur ? want : Rules.canRaise(this) ? Math.min(want, cur + Rules.RAISE_MIN) : cur;
         if (min > cur) Rules.raised(this);
         if (min != cur) Config.setFeedMin(this, min);
