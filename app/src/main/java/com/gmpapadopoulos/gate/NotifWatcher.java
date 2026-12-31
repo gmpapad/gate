@@ -8,6 +8,7 @@ import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -73,6 +74,11 @@ public class NotifWatcher extends NotificationListenerService {
         Diag.log(this, "Notification reader connected");
         Keeper.watch(this);
         RepairReceiver.arm(this);
+        try {
+            for (StatusBarNotification sbn : getActiveNotifications()) visible.add(sbn.getKey());
+        } catch (Throwable t) {
+            Diag.e(this, "read notifications", t);
+        }
     }
 
     @Override
@@ -99,12 +105,31 @@ public class NotifWatcher extends NotificationListenerService {
         }
     }
 
+    /** Feed notifications you can see already. What changes in them comes straight through. */
+    private static final Set<String> visible = ConcurrentHashMap.newKeySet();
+
     /** A feed's notification waits for the next of its three times. Android keeps it until then. */
     private void batch(StatusBarNotification sbn) {
-        if (Config.get(this).mode(sbn.getPackageName()) != Config.WAIT || !Config.flag(this, "batchOn")
-                || !Batch.canWait(sbn)) return;
+        if (Config.get(this).mode(sbn.getPackageName()) != Config.WAIT || !Config.flag(this, "batchOn")) return;
         long wait = Batch.waitFrom(Clock.local());
-        if (wait > 0) snoozeNotification(sbn.getKey(), wait);
+        if (wait == 0 || visible.contains(sbn.getKey()) || !Batch.canWait(sbn)
+                || isSummary(sbn) && hasVisibleChild(sbn)) {
+            visible.add(sbn.getKey());
+            return;
+        }
+        snoozeNotification(sbn.getKey(), wait);
+    }
+
+    private static boolean isSummary(StatusBarNotification sbn) {
+        return (sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0;
+    }
+
+    /** Putting off a group's heading puts off the whole group, also what you can see already. */
+    private boolean hasVisibleChild(StatusBarNotification summary) {
+        for (StatusBarNotification o : getActiveNotifications()) {
+            if (o.getGroupKey().equals(summary.getGroupKey()) && !isSummary(o) && visible.contains(o.getKey())) return true;
+        }
+        return false;
     }
 
     @Override
@@ -127,6 +152,7 @@ public class NotifWatcher extends NotificationListenerService {
     @Override
     public void onNotificationRemoved(StatusBarNotification sbn) {
         try {
+            if (sbn != null) visible.remove(sbn.getKey());
             Conv c = sbn == null ? null : read(sbn);
             // The chat was opened or swiped away: its next message is news again.
             if (c != null) seen.remove(sbn.getPackageName() + "|" + c.title);

@@ -101,6 +101,10 @@ final class Nudge {
         }
     }
 
+    boolean showing() {
+        return card != null;
+    }
+
     void remove() {
         handler.removeCallbacks(hide);
         if (card == null) return;

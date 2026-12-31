@@ -64,8 +64,8 @@ public class MorningActivity extends Activity {
                 if (Sit.done(MorningActivity.this)) Sit.finish(MorningActivity.this);
                 else refreshSit();
             } else if (step == WAIT) {
-                if (Rules.wakeOver(MorningActivity.this)) {
-                    show(); // on to writing
+                if (Rules.wakeOver(MorningActivity.this) || !Rules.wakeStarted(MorningActivity.this)) {
+                    show(); // on to writing, or midnight has passed
                     return;
                 }
                 countDown(Locks.left(MorningActivity.this, Locks.WAKE));
@@ -187,8 +187,7 @@ public class MorningActivity extends Activity {
                 .setMessage("Writing and sitting still come first. After this you have " + (left - 1)
                         + " left this week.")
                 .setPositiveButton("Write now", (d, w) -> {
-                    Rules.skipWake(this);
-                    GateLog.add(this, GateLog.WAKE_SKIP, "Morning", null, 0);
+                    if (Rules.skipWake(this)) GateLog.add(this, GateLog.WAKE_SKIP, "Morning", null, 0);
                     show();
                 })
                 .setNegativeButton("Keep waiting", null)

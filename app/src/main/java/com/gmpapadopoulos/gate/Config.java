@@ -175,6 +175,7 @@ final class Config {
         String matchSite(String address) {
             String host = cleanSite(address);
             if (host.isEmpty()) return null;
+            if (host.equals("youtu.be")) host = "youtube.com"; // one place, one gate
             String[] labels = host.split("\\.");
             for (String site : sites) {
                 if (site.contains(".")) {
@@ -374,8 +375,12 @@ final class Config {
     static final int DIRECT_POST = 3;
     static final int DIRECT_SEARCH = 4;
 
-    /** The link for one of the three, or null. site is null for an app. */
+    /**
+     * The link for one of the three, or null. site is null for an app. A new post only on sites: an
+     * app may have been opened with a picture to share, and that is still behind the gate.
+     */
     static String direct(String site, String pkg, int what) {
+        if (site == null && what == DIRECT_POST) return null;
         for (String[] d : DIRECT) if (site != null ? d[0].equals(site) : d[1] != null && d[1].equals(pkg)) return d[what];
         return null;
     }

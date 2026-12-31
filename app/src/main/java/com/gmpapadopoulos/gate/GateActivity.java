@@ -9,6 +9,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -119,6 +120,8 @@ public class GateActivity extends Activity {
             col.addView(Ui.text(this, headline == null ? label + " is shut for now." : headline, 27, true, false), Ui.lp(this, 4));
             if (detail != null) col.addView(Ui.text(this, detail, 16, false, false), Ui.lp(this, 4));
         } else if (TIME_UP.equals(kind)) {
+            GateService.Pass p = GateService.passes.get(key());
+            reason = p == null ? null : p.reason; // still the same errand
             col.addView(Ui.text(this, "Your time on " + label + " is up.", 27, true, false), Ui.lp(this, 4));
             col.addView(Ui.text(this, left > 0 ? left + " min of feeds left today." : "That was all of today's feed time.",
                     16, false, false), Ui.lp(this, 4));
@@ -188,6 +191,11 @@ public class GateActivity extends Activity {
         what = Ui.field(this, "What exactly?", false, false);
         what.setSingleLine(true);
         what.setVisibility(View.GONE);
+        what.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        what.setOnEditorActionListener((v, action, ev) -> {
+            if (openBtn.isEnabled() && openBtn.getVisibility() == View.VISIBLE) open();
+            return true;
+        });
         what.addTextChangedListener(new MorningActivity.After(t -> refreshOpen()));
         col.addView(what);
         Ui.addCallButtons(this, calls, this::finish);
@@ -219,9 +227,10 @@ public class GateActivity extends Activity {
         String verb = timeUp ? minutes + " more minutes"
                 : (link() != null ? ANSWER.equals(reason) ? "Go to messages, " : POST.equals(reason) ? "Write a post, "
                 : "Search, " : "Open for ") + minutes + " min";
-        openBtn.setEnabled(secondsLeft <= 0 && (timeUp || reason != null));
+        boolean blank = what != null && what.getVisibility() == View.VISIBLE && what.getText().toString().trim().isEmpty();
+        openBtn.setEnabled(secondsLeft <= 0 && (timeUp || reason != null && !blank));
         openBtn.setText(secondsLeft > 0 ? "Open (" + secondsLeft + ")"
-                : !timeUp && reason == null ? "Pick a reason above" : verb);
+                : !timeUp && reason == null ? "Pick a reason above" : blank ? "Type what you're looking for" : verb);
     }
 
     /** Straight to messages, a new post or the search results, or null when there is no such way. */
@@ -249,16 +258,20 @@ public class GateActivity extends Activity {
         if (GateService.instance != null) GateService.instance.answered();
     }
 
+    private String key() {
+        return site != null ? "site:" + site : pkg;
+    }
+
     private void open() {
         if (Rules.feedShut(this) != null) { // it closed while this screen was open
             refreshOpen();
             return;
         }
         GateLog.add(this, TIME_UP.equals(kind) ? GateLog.EXTENDED : GateLog.OPENED, label, reason, minutes);
-        String key = site != null ? "site:" + site : pkg;
         long now = SystemClock.elapsedRealtime();
+        GateService.Pass was = TIME_UP.equals(kind) ? GateService.passes.get(key()) : null;
         long ms = Math.min(minutes * 60_000L, Rules.feedLeft(this));
-        GateService.passes.put(key, new GateService.Pass(now, now + ms, reason));
+        GateService.passes.put(key(), new GateService.Pass(now, now + ms, reason, was == null ? now : was.since));
 
         // The app or page is still there behind this screen, exactly as you left it. For an errand
         // Gate goes past it, straight to the place.

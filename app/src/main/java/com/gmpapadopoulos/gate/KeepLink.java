@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
+import android.os.SystemClock;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -30,17 +31,16 @@ final class KeepLink {
     static final String PKG = "com.google.android.keep";
     /** Keep takes about 20,000 characters in one note. More than this goes in several. */
     private static final int MOST_TEXT = 15_000;
+    private static final long SAME_TIME_MS = 10 * 60_000L;
 
-    /** On its way: up to which note, since when, and whether these are the older ones. */
-    private static final String OFFER = "keepOffer";
-    private static final String OFFER_AT = "keepOfferAt";
-    private static final String OFFER_OLD = "keepOfferOld";
     /** The last hand-over: when, and what counted as sent before it. */
     private static final String AT = "keepAt";
     private static final String BEFORE = "keepBefore";
     /** Notes from before 0.17 that may or may not have reached Keep. Only sent if you ask. */
     private static final String OLD_FROM = "keepOldFrom";
     private static final String OLD_TO = "keepOldTo";
+
+    private static long sharedAt = -2_000;
 
     static boolean installed(Context c) {
         return Ui.installed(c, PKG);
@@ -78,43 +78,36 @@ final class KeepLink {
     }
 
     private static void share(Activity a, List<Notes.Entry> l, boolean old) {
-        if (l.isEmpty()) return;
+        long up = SystemClock.uptimeMillis();
+        if (l.isEmpty() || up - sharedAt < 2_000) return; // a double tap would send it twice
+        sharedAt = up;
         String day = Clock.local().format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH));
         String title = (l.size() == 1 ? l.get(0).source : old ? "Older Gate notes" : "Gate notes") + ", " + day;
         String body = l.size() == 1 ? l.get(0).text : Notes.format(l);
-        SharedPreferences st = Rules.st(a);
-        st.edit().putLong(OFFER, Notes.newest(l)).putLong(OFFER_AT, System.currentTimeMillis())
-                .putBoolean(OFFER_OLD, old).apply();
         // Not in a task of its own, so leaving Keep leads back here.
         Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(PKG)
                 .putExtra(Intent.EXTRA_SUBJECT, title)
                 .putExtra(Intent.EXTRA_TITLE, title)
                 .putExtra(Intent.EXTRA_TEXT, body);
-        if (Ui.start(a, i)) {
-            Toast.makeText(a, "Now press Save in Keep.", Toast.LENGTH_LONG).show();
+        if (!Ui.start(a, i)) {
+            Toast.makeText(a, "Keep didn't open. Everything is still safe in Gate.", Toast.LENGTH_LONG).show();
             return;
         }
-        st.edit().remove(OFFER).apply();
-        Toast.makeText(a, "Keep didn't open. Everything is still safe in Gate.", Toast.LENGTH_LONG).show();
-    }
-
-    /** Keep is on the screen. If Gate has just sent something there, that has been handed over. */
-    static void arrived(Context c) {
-        SharedPreferences st = Rules.st(c);
-        long upTo = st.getLong(OFFER, 0);
-        if (upTo == 0) return;
+        Toast.makeText(a, "Now press Save in Keep.", Toast.LENGTH_LONG).show();
+        // Handed over. Whether you saved it there only you can see, so it can be sent again.
+        SharedPreferences st = Rules.st(a);
+        SharedPreferences.Editor e = st.edit();
         long now = System.currentTimeMillis();
-        long ago = now - st.getLong(OFFER_AT, 0);
-        SharedPreferences.Editor e = st.edit().remove(OFFER);
-        if (ago >= 0 && ago < 60_000) { // later it is you, opening Keep yourself
-            if (st.getBoolean(OFFER_OLD, false)) {
-                e.putLong(OLD_FROM, upTo);
-            } else {
-                e.putLong(BEFORE, st.getLong(Notes.PREF_SENT, 0)).putLong(Notes.PREF_SENT, upTo).putLong(AT, now);
-            }
-            Diag.log(c, "Keep opened with the notes in it");
+        if (old) {
+            e.putLong(OLD_FROM, Notes.newest(l));
+        } else {
+            // Several in a row, like a long backlog, are sent again together.
+            long ago = now - st.getLong(AT, 0);
+            if (ago < 0 || ago > SAME_TIME_MS) e.putLong(BEFORE, st.getLong(Notes.PREF_SENT, 0));
+            e.putLong(Notes.PREF_SENT, Notes.newest(l)).putLong(AT, now);
         }
         e.apply();
+        Diag.log(a, "Handed " + l.size() + (old ? " older" : "") + " notes to Keep");
     }
 
     /** The oldest notes that fit into one note of Keep's. A single long one goes alone. */
@@ -133,7 +126,6 @@ final class KeepLink {
 
     /** Fills a part of a screen with what is waiting, or with one quiet line about the last time. */
     static void show(Activity a, LinearLayout box) {
-        if (GateService.instance == null) arrived(a); // nobody else could have noticed
         box.removeAllViews();
         if (!on(a)) return;
         int n = Notes.unsent(a).size();
@@ -142,12 +134,27 @@ final class KeepLink {
             Button send = Ui.secondary(a, n == 1 ? "Send 1 note to Keep" : "Send " + n + " notes to Keep");
             send.setOnClickListener(v -> give(a));
             box.addView(send);
-        } else if (last != null) {
+        }
+        if (last != null) { // also next to new ones, which "again" then takes along
             box.addView(Ui.text(a, "Handed to Keep " + last + ". Not there?", 13, false, true));
             Button again = Ui.secondary(a, "Send again");
             again.setOnClickListener(v -> again(a));
             box.addView(again);
         }
+        int older = old(a).size();
+        if (older == 0) return;
+        box.addView(Ui.text(a, older + " older notes may never have reached Keep. They are safe in Gate.", 13, false, true));
+        LinearLayout row = new LinearLayout(a);
+        Button send = Ui.secondary(a, "Send them");
+        send.setOnClickListener(v -> giveOld(a));
+        Button leave = Ui.secondary(a, "Leave them");
+        leave.setOnClickListener(v -> {
+            Rules.st(a).edit().remove(OLD_FROM).remove(OLD_TO).apply();
+            show(a, box);
+        });
+        row.addView(send, new LinearLayout.LayoutParams(0, -2, 1f));
+        row.addView(leave, new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(row);
     }
 
     /** "at 08:41" for half a day after a hand-over, then nothing. */

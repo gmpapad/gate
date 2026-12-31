@@ -46,6 +46,7 @@ public class HarderTest {
         assertNotNull(Config.direct("instagram.com", "org.mozilla.firefox", Config.DIRECT_MESSAGES));
         assertNotNull(Config.direct(null, "com.linkedin.android", Config.DIRECT_MESSAGES));
         assertNull(Config.direct(null, "com.instagram.android", Config.DIRECT_MESSAGES)); // its app may not know the link
+        assertNull(Config.direct(null, "com.linkedin.android", Config.DIRECT_POST)); // a shared picture may wait there
         assertNull(Config.direct("vinted", "org.mozilla.firefox", Config.DIRECT_SEARCH));
         assertTrue(GateActivity.onErrand("Post something"));
         assertFalse(GateActivity.onErrand("Not sure"));

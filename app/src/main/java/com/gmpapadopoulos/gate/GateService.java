@@ -49,11 +49,14 @@ public class GateService extends AccessibilityService {
         final long start;
         final long end;
         final String reason;
+        /** When the first of several in a row began. "5 more minutes" goes on from there. */
+        final long since;
 
-        Pass(long start, long end, String reason) {
+        Pass(long start, long end, String reason, long since) {
             this.start = start;
             this.end = end;
             this.reason = reason;
+            this.since = since;
         }
 
         boolean open(long now) {
@@ -86,6 +89,7 @@ public class GateService extends AccessibilityService {
     private Shield shield;
     /** Holds back the next swipe in a feed. */
     private Shield brake;
+    private HandlerThread brakeThread;
     private long brakeFreeAt;
 
     /** The app on screen, its last known activity, and whether Gate is holding a screen over it. */
@@ -183,7 +187,10 @@ public class GateService extends AccessibilityService {
                     ? ", last seen " + (now - lastAlive) / 60_000 + " min ago" : ""));
             nudge = new Nudge(this, handler);
             shield = new Shield(this, handler);
-            brake = new Shield(this, handler);
+            // On a thread of its own, so it always comes down on time, however busy Gate is.
+            brakeThread = new HandlerThread("gate-brake");
+            brakeThread.start();
+            brake = new Shield(this, new Handler(brakeThread.getLooper()));
             readerThread = new HandlerThread("gate-browser");
             readerThread.start();
             reader = new Handler(readerThread.getLooper());
@@ -224,6 +231,7 @@ public class GateService extends AccessibilityService {
             if (nudge != null) nudge.remove();
             if (shield != null) shield.down();
             if (brake != null) brake.down();
+            if (brakeThread != null) brakeThread.quitSafely();
             if (readerThread != null) readerThread.quitSafely();
             unregisterReceiver(watcher);
         });
@@ -497,7 +505,6 @@ public class GateService extends AccessibilityService {
             }
             return;
         }
-        if (KeepLink.PKG.equals(pkg)) KeepLink.arrived(this);
         blockedSite = null;
         // The browser is still on the page you left it on, until its toolbar says otherwise.
         site = lastSite.get(pkg);
@@ -520,6 +527,9 @@ public class GateService extends AccessibilityService {
         else if (!blocked && blockedSite == null) before = was;
         String feed = openFeed();
         if (feed != null) maybePlaying.put(feed, was);
+        if (!blocked && Config.MESSAGING.contains(was) && Config.get(this).mode(was) != Config.PEOPLE) {
+            Rules.st(this).edit().putLong("read_" + was, System.currentTimeMillis()).apply();
+        }
         if (Config.get(this).mode(was) == Config.PEOPLE) {
             if (!blocked) {
                 if (NotifWatcher.personWrote(this, was) != null) talkingUntil.put(was, now + TALK_MS);
@@ -555,12 +565,12 @@ public class GateService extends AccessibilityService {
         i.night = Rules.nightActive(this);
         i.onBreak = Locks.on(this, Locks.BREAK);
         i.morning = Rules.morningActive(this);
+        if (s.messaging(pkg)) i.personWrote = talking(pkg);
         if (i.mode == Config.PEOPLE) {
             i.focus = Locks.on(this, Locks.FOCUS);
             i.travel = Locks.on(this, Locks.TRAVEL);
             i.messagesShut = Locks.on(this, Locks.MESSAGES + pkg);
             i.canSeeMessages = NotifWatcher.instance != null;
-            i.personWrote = talking(pkg);
         }
         if (i.mode == Config.WAIT) {
             i.feedShut = Rules.feedShut(this) != null;
@@ -615,7 +625,13 @@ public class GateService extends AccessibilityService {
         // While everything is shut anyway, a try isn't an opening.
         Policy.Act act = judge(pkg);
         if (act == Policy.Act.NIGHT || act == Policy.Act.BREAK || act == Policy.Act.MORNING) return 0;
-        return mode == Config.WAIT ? countFeed(Ui.label(this, pkg)) : countOther(Ui.label(this, pkg));
+        // Back in a feed that is open for you: the same visit.
+        if (mode == Config.WAIT) return act == Policy.Act.ALLOW ? 0 : countFeed(Ui.label(this, pkg));
+        // Going from one app to the next, from a mail to its link and back, is how work looks. Only
+        // coming from the home screen, or unlocking into an app, is an opening.
+        if (Config.MESSAGING.contains(pkg) || Locks.on(this, Locks.FOCUS)
+                || before != null && !before.equals(pkg)) return 0;
+        return countOther(Ui.label(this, pkg));
     }
 
     private int countMessages(String pkg, long now) {
@@ -638,7 +654,7 @@ public class GateService extends AccessibilityService {
 
     /** One opening of a feed, app or site. The fourth within ten minutes starts a break. */
     private int countFeed(String label) {
-        if (!Config.get(this).loopOn || Locks.on(this, Locks.EMERGENCY)) return 0;
+        if (!Config.get(this).loopOn || Locks.on(this, Locks.EMERGENCY) || Locks.on(this, Locks.BREAK)) return 0;
         int n = Rules.count(this, "feeds", Rules.FEED_WINDOW_MS, Rules.FEED_OPENS + 1);
         Diag.log(this, "Feed " + n + " of " + Rules.FEED_OPENS + " in 10 min: " + label);
         if (n > Rules.FEED_OPENS) takeBreak("Four feeds within ten minutes.", label, null);
@@ -959,7 +975,7 @@ public class GateService extends AccessibilityService {
         String host = r.address == null ? null : Config.cleanSite(r.address);
         int n = pace.see(host, r.tabs, SystemClock.elapsedRealtime());
         Config.Snapshot s = Config.get(this);
-        if (n == 0 || !s.tabsOn || Locks.on(this, Locks.EMERGENCY)) return false;
+        if (n == 0 || !s.tabsOn || Locks.on(this, Locks.EMERGENCY) || Locks.on(this, Locks.BREAK)) return false;
         if (n >= TabPace.LIMIT) {
             pace.clear();
             takeBreak("Ten new tabs or sites within a minute.", Ui.label(this, pkg), n + " pages in a minute");
@@ -1027,8 +1043,8 @@ public class GateService extends AccessibilityService {
         if (openings == LAST_MESSAGES) {
             nudge.show(label, "Third time in 10 minutes.", "Opening " + label + " again shuts it for "
                     + Rules.MSG_LOCK_MIN + " minutes. If you want to talk to someone, call them.", true, true);
-        } else if (openings == LAST_FEED || openings == LAST_OTHER) {
-            nudge.show(label, openings == LAST_FEED ? "Third time in 10 minutes." : "Five openings in 3 minutes.",
+        } else if (openings == LAST_OTHER) {
+            nudge.show(label, "Five openings in 3 minutes.",
                     "The next one starts a break. What did you pick up the phone for?", false, true);
         }
     }
@@ -1044,10 +1060,19 @@ public class GateService extends AccessibilityService {
         String feed = openFeed();
         Pass p = feed == null ? null : passes.get(feed);
         if (p == null || GateActivity.onErrand(p.reason)) return;
-        long wait = Drag.after(SystemClock.elapsedRealtime() - p.start);
-        if (wait == 0) return;
+        long wait = Drag.after(SystemClock.elapsedRealtime() - p.since);
+        // Nothing may come between you and a keyboard, a popup of Gate's or a call.
+        if (wait == 0 || nudge.showing() || keyboardUp()
+                || getSystemService(AudioManager.class).getMode() != AudioManager.MODE_NORMAL) return;
         brakeFreeAt = up + wait + Drag.GAP_MS;
         brake.up(wait);
+    }
+
+    private boolean keyboardUp() {
+        for (AccessibilityWindowInfo w : getWindows()) {
+            if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+        }
+        return false;
     }
 
     /** Halfway through a feed, and during long stays in messages, the browser and Claude. */

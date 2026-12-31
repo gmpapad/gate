@@ -46,6 +46,7 @@ final class Rules {
     /** The weekly step down for feeds, and where it ends. */
     static final int TAPER_MIN = 5;
     static final int TAPER_FLOOR = 20;
+    static final int RAISE_MIN = 10;
 
     static final int EMERGENCY_MIN = 30;
     /** After Gate stops you, its settings close for a while, so the urge can't switch it off. */
@@ -202,6 +203,11 @@ final class Rules {
         return usedToday == 0 ? 60 : usedToday == 1 ? 300 : 600;
     }
 
+    /** In the morning's half hour it is always the long one, or it would be a free early start. */
+    static int exitWait(Context c) {
+        return morningActive(c) && !wakeOver(c) ? 600 : exitWait(exitsToday(c));
+    }
+
     static void startEmergency(Context c) {
         Locks.start(c, Locks.EMERGENCY, EMERGENCY_MIN * 60_000L);
         Locks.clear(c, Locks.BREAK);
@@ -242,7 +248,7 @@ final class Rules {
 
     /** Moments when Gate protects itself: late hours, any lock, and just after it stopped you. */
     static boolean guarded(Context c) {
-        if (late() || Locks.on(c, Locks.BREAK) || Locks.on(c, Locks.FOCUS)
+        if (late() || morningActive(c) || Locks.on(c, Locks.BREAK) || Locks.on(c, Locks.FOCUS)
                 || Locks.on(c, Locks.FEEDS) || Locks.on(c, Locks.STOPPED)) return true;
         for (String m : Config.MESSAGING) if (Locks.on(c, Locks.MESSAGES + m)) return true;
         return false;
@@ -328,11 +334,13 @@ final class Rules {
                 ? Math.max(0, WAKE_SKIPS - st(c).getInt("wakeSkips", 0)) : WAKE_SKIPS;
     }
 
-    static void skipWake(Context c) {
+    /** False when there was nothing to skip, or nothing left to skip with. */
+    static boolean skipWake(Context c) {
         int left = wakeSkipsLeft(c);
-        if (left == 0) return;
+        if (left == 0 || wakeOver(c)) return false;
         st(c).edit().putString("wakeSkipWeek", week()).putInt("wakeSkips", WAKE_SKIPS - left + 1)
                 .putString("wakeSkipDay", Clock.today()).apply();
+        return true;
     }
 
     /** Today's journal is long enough and saved: the first step of the morning. */
@@ -358,7 +366,7 @@ final class Rules {
         st(c).edit().putString("taperWeek", week()).apply();
     }
 
-    /** The limit goes down at any time, and up once a week. */
+    /** The limit goes down at any time, and up by ten minutes once a week. */
     static boolean canRaise(Context c) {
         return !week().equals(st(c).getString("raiseWeek", ""));
     }

@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
         closedInfo.setText(sec > 0
                 ? String.format(Locale.ROOT, "Opening in %d:%02d. They stay open for 5 minutes after that. "
                 + "You can leave this screen.", sec / 60, sec % 60)
-                : "From 23:00 to 08:30, during a break, focus or shut messages, and for 10 minutes after "
+                : "From 23:00 to 08:30, until the morning ritual is done, during a break, focus or shut messages, and for 10 minutes after "
                 + "Gate stopped you, changes wait 10 minutes. The wait outlasts most urges.");
     }
 
@@ -168,7 +168,7 @@ public class MainActivity extends Activity {
         col.addView(note("Instagram, YouTube, LinkedIn, Vinted and the like, as apps and as sites. The gate asks what you "
                 + "came for and opens for a few minutes. They are shut from 23:00 to 08:30, during focus, and "
                 + "when the day's minutes are used."));
-        col.addView(note("Minutes per day for all feeds together. It goes down at any time and up once a week. 0 switches them off."));
+        col.addView(note("Minutes per day for all feeds together. It goes down at any time, and up by 10 once a week. 0 switches them off."));
         feedMin = number(Config.get(this).feedMin);
         col.addView(feedMin);
         col.addView(note("Seconds to wait before a feed opens"));
@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
         Button save = Ui.primary(this, "Save");
         save.setOnClickListener(v -> {
             saveFields();
-            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
+            if (saveFeedMin()) Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
             refresh();
         });
         col.addView(save, Ui.lp(this, 16));
@@ -215,7 +215,7 @@ public class MainActivity extends Activity {
         rule(col, "Night lock, 03:00 to 07:00. 150 typed words open it early", "nightOn", () -> !Rules.nightActive(this));
         rule(col, "Morning ritual, 07:00: write 120 words, then sit for 5 minutes", "morningOn", () -> !Rules.morningActive(this));
         rule(col, "Before that, 30 minutes without the phone. 3 early starts a week", "wakeOn", () -> !Rules.morningActive(this));
-        rule(col, "Breaks: the 4th feed in 10 minutes, or the 6th opening of other apps in 3 minutes, rests the phone "
+        rule(col, "Breaks: the 4th feed in 10 minutes, or the 6th opening of other apps from the home screen in 3 minutes, rests the phone "
                 + "for 3 minutes. The 3rd break in an hour takes 20", "loopOn", () -> !Locks.on(this, Locks.BREAK));
         rule(col, "Fast browsing: 10 new tabs or sites in a minute start the same break", "tabsOn", () -> !Locks.on(this, Locks.BREAK));
         rule(col, "Close the recent apps view, which shows every chat and jumps back into it", "recentsOn", () -> true);
@@ -324,21 +324,24 @@ public class MainActivity extends Activity {
         Config.savePeopleCombined(this, people.getText().toString());
         Config.setDocUrl(this, docUrl.getText().toString());
         Config.setOsUrl(this, osUrl.getText().toString());
-        int cur = Config.get(this).feedMin;
-        int min = Math.max(0, Math.min(240, Ui.parseInt(feedMin.getText().toString(), cur)));
-        if (min > cur) {
-            if (Rules.canRaise(this)) {
-                Rules.raised(this);
-            } else {
-                min = cur;
-                feedMin.setText(String.valueOf(cur));
-                Toast.makeText(this, "Feed time can go up once a week. Next time from Monday.", Toast.LENGTH_LONG).show();
-            }
-        }
         Config.save(this, sites.getText().toString(), instead.getText().toString(),
                 Math.max(2, Ui.parseInt(threshold.getText().toString(), 10)),
                 Math.max(3, Math.min(120, Ui.parseInt(waitSec.getText().toString(), 15))),
-                min);
+                Config.get(this).feedMin);
+    }
+
+    /** Only with the Save button, never a half-typed number. False when it couldn't be all of it. */
+    private boolean saveFeedMin() {
+        int cur = Config.get(this).feedMin;
+        int want = Math.max(0, Math.min(240, Ui.parseInt(feedMin.getText().toString(), cur)));
+        int min = want <= cur ? want : Rules.canRaise(this) ? Math.min(want, cur + Rules.RAISE_MIN) : cur;
+        if (min > cur) Rules.raised(this);
+        if (min != cur) Config.setFeedMin(this, min);
+        feedMin.setText(String.valueOf(min));
+        if (min == want) return true;
+        Toast.makeText(this, min == cur ? "Feed time went up this week already. Next time from Monday."
+                : "Up by " + Rules.RAISE_MIN + " minutes, that's the most in one week.", Toast.LENGTH_LONG).show();
+        return false;
     }
 
     // ---- Keeping it up to date

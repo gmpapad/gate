@@ -68,11 +68,11 @@ public class HealthActivity extends Activity {
         col.addView(Ui.header(this, "Emergency exit"));
         col.addView(Ui.text(this,
                 "For something that can't wait. Everything but feeds opens for 30 minutes. The wait is 1 minute "
-                        + "the first time in a day, then 5, then 10. Calls, SMS, alarms and maps never "
+                        + "the first time in a day, then 5, then 10, and 10 during the morning's half hour. Calls, SMS, alarms and maps never "
                         + "need this.", 14, false, true));
         exitBtn = Ui.secondary(this, "");
         exitBtn.setOnClickListener(v -> {
-            exitReadyAt = SystemClock.elapsedRealtime() + Rules.exitWait(Rules.exitsToday(this)) * 1000L;
+            exitReadyAt = SystemClock.elapsedRealtime() + Rules.exitWait(this) * 1000L;
             exitTick.run();
         });
         col.addView(exitBtn);

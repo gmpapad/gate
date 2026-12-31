@@ -174,7 +174,7 @@ public class HomeActivity extends Activity {
         clock.setText(Clock.local().format(DateTimeFormatter.ofPattern("HH:mm")));
         String s;
         if (Rules.nightActive(this)) s = "Night lock until 07:00.";
-        else if (Locks.on(this, Locks.BREAK)) s = "Short break, " + Rules.minutes(Locks.left(this, Locks.BREAK)) + " min left.";
+        else if (Locks.on(this, Locks.BREAK)) s = (Rules.longBreak(this) ? "Long break, " : "Short break, ") + Rules.minutes(Locks.left(this, Locks.BREAK)) + " min left.";
         else if (Rules.morningActive(this)) s = Rules.wakeOver(this) ? "Morning ritual waiting. Tap here to go on."
                 : Rules.wakeStarted(this) ? Rules.minutes(Locks.left(this, Locks.WAKE)) + " min until you write. Put the phone down."
                 : "Good morning. Tap here to start the " + Rules.WAKE_MIN + " minutes.";
